@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Shortcut 1: Dashboard -->
+    <shortcut
+        android:shortcutId="dashboard"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/dashboard"
+        android:shortcutLongLabel="@string/dashboard">
+        <intent
+            android:action="ACTION_DASHBOARD"
+            android:targetPackage="com.pikoforge.vexel"
+            android:targetClass="com.pikoforge.vexel.ui.MainActivity" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+
+    <!-- Shortcut 2: Tweaks -->
+    <shortcut
+        android:shortcutId="tweaks"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/tweaks"
+        android:shortcutLongLabel="@string/tweaks">
+        <intent
+            android:action="ACTION_TWEAKS"
+            android:targetPackage="com.pikoforge.vexel"
+            android:targetClass="com.pikoforge.vexel.ui.MainActivity" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>

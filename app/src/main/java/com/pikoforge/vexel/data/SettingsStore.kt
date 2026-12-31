@@ -1,0 +1,144 @@
+package com.pikoforge.vexel.data
+
+import android.content.Context
+import com.pikoforge.vexel.core.TweakPreset
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Single source of truth untuk SharedPreferences("vexel_settings").
+ * Tanpa ketergantungan androidx.preference agar selaras dengan backup_rules.xml.
+ */
+class SettingsStore(context: Context) {
+
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+    private val _themeModeFlow = MutableStateFlow(getThemeMode())
+    val themeModeFlow: StateFlow<ThemeMode> = _themeModeFlow.asStateFlow()
+
+    private val _autoTweakGameFlow = MutableStateFlow(isAutoTweakGameEnabled())
+    val autoTweakGameFlow: StateFlow<Boolean> = _autoTweakGameFlow.asStateFlow()
+
+    private val _monitoringEnabledFlow = MutableStateFlow(isMonitoringEnabled())
+    val monitoringEnabledFlow: StateFlow<Boolean> = _monitoringEnabledFlow.asStateFlow()
+
+    private val _debounceMillisFlow = MutableStateFlow(getDebounceMillis())
+    val debounceMillisFlow: StateFlow<Int> = _debounceMillisFlow.asStateFlow()
+
+    private val _graceMillisFlow = MutableStateFlow(getGraceMillis())
+    val graceMillisFlow: StateFlow<Int> = _graceMillisFlow.asStateFlow()
+
+    private val _thermalLimitCelsiusFlow = MutableStateFlow(getThermalLimitCelsius())
+    val thermalLimitCelsiusFlow: StateFlow<Int> = _thermalLimitCelsiusFlow.asStateFlow()
+
+    // --- Theme ---
+    fun getThemeMode(): ThemeMode {
+        return when (prefs.getString(KEY_THEME_MODE, "system")) {
+            "light" -> ThemeMode.LIGHT
+            "dark" -> ThemeMode.DARK
+            else -> ThemeMode.SYSTEM
+        }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        val value = when (mode) {
+            ThemeMode.LIGHT -> "light"
+            ThemeMode.DARK -> "dark"
+            ThemeMode.SYSTEM -> "system"
+        }
+        prefs.edit().putString(KEY_THEME_MODE, value).apply()
+        _themeModeFlow.value = mode
+    }
+
+    // --- Polling interval ---
+    fun getPollingInterval(): Int = prefs.getInt(KEY_POLLING_INTERVAL, 2)
+
+    fun setPollingInterval(seconds: Int) {
+        prefs.edit().putInt(KEY_POLLING_INTERVAL, seconds.coerceIn(1, 30)).apply()
+    }
+
+    // --- Active preset ---
+    fun getActivePreset(): TweakPreset {
+        return TweakPreset.fromString(prefs.getString(KEY_ACTIVE_PRESET, "balanced").orEmpty())
+    }
+
+    fun setActivePreset(preset: TweakPreset) {
+        prefs.edit().putString(KEY_ACTIVE_PRESET, preset.name).apply()
+    }
+
+    // --- Snapshot ---
+    fun isSnapshotSaved(): Boolean = prefs.getBoolean(KEY_SNAPSHOT_SAVED, false)
+
+    fun setSnapshotSaved(saved: Boolean) {
+        prefs.edit().putBoolean(KEY_SNAPSHOT_SAVED, saved).apply()
+    }
+
+    fun getSnapshotData(): String? = prefs.getString(KEY_SNAPSHOT_DATA, null)
+
+    fun setSnapshotData(data: String) {
+        prefs.edit().putString(KEY_SNAPSHOT_DATA, data).apply()
+    }
+
+    fun clearSnapshot() {
+        prefs.edit()
+            .remove(KEY_SNAPSHOT_SAVED)
+            .remove(KEY_SNAPSHOT_DATA)
+            .apply()
+    }
+
+    // --- Deteksi game ---
+    fun getDebounceMillis(): Int = prefs.getInt(KEY_DEBOUNCE_MILLIS, 300)
+
+    fun setDebounceMillis(millis: Int) {
+        val clamped = millis.coerceIn(100, 5000)
+        prefs.edit().putInt(KEY_DEBOUNCE_MILLIS, clamped).apply()
+        _debounceMillisFlow.value = clamped
+    }
+
+    fun getGraceMillis(): Int = prefs.getInt(KEY_GRACE_MILLIS, 2000)
+
+    fun setGraceMillis(millis: Int) {
+        val clamped = millis.coerceIn(500, 10_000)
+        prefs.edit().putInt(KEY_GRACE_MILLIS, clamped).apply()
+        _graceMillisFlow.value = clamped
+    }
+
+    fun getThermalLimitCelsius(): Int = prefs.getInt(KEY_THERMAL_LIMIT_C, 75)
+
+    fun setThermalLimitCelsius(celsius: Int) {
+        val clamped = celsius.coerceIn(60, 100)
+        prefs.edit().putInt(KEY_THERMAL_LIMIT_C, clamped).apply()
+        _thermalLimitCelsiusFlow.value = clamped
+    }
+
+    fun isAutoTweakGameEnabled(): Boolean = prefs.getBoolean(KEY_AUTO_TWEAK_GAME, false)
+
+    fun setAutoTweakGameEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_TWEAK_GAME, enabled).apply()
+        _autoTweakGameFlow.value = enabled
+    }
+
+    fun isMonitoringEnabled(): Boolean = prefs.getBoolean(KEY_MONITORING_ENABLED, false)
+
+    fun setMonitoringEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_MONITORING_ENABLED, enabled).apply()
+        _monitoringEnabledFlow.value = enabled
+    }
+
+    companion object {
+        const val PREFS_NAME = "vexel_settings"
+        private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_POLLING_INTERVAL = "polling_interval_seconds"
+        private const val KEY_ACTIVE_PRESET = "active_preset"
+        private const val KEY_SNAPSHOT_SAVED = "snapshot_saved"
+        private const val KEY_SNAPSHOT_DATA = "snapshot_data"
+        private const val KEY_DEBOUNCE_MILLIS = "debounce_millis"
+        private const val KEY_GRACE_MILLIS = "grace_millis"
+        private const val KEY_THERMAL_LIMIT_C = "thermal_limit_celsius"
+        private const val KEY_AUTO_TWEAK_GAME = "auto_tweak_game"
+        private const val KEY_MONITORING_ENABLED = "monitoring_enabled"
+    }
+}

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="splash_screen_background">#F9F9FF</color>
+    <color name="splash_icon_tint">#4B5F8A</color>
+    <color name="vexel_primary">#4B5F8A</color>
+    <color name="vexel_primary_container">#E8EEFF</color>
+    <color name="vexel_surface">#FFFFFFFF</color>
+    <color name="vexel_on_primary">#FFFFFFFF</color>
+    <color name="vexel_on_surface">#000000</color>
+    <color name="vexel_success">#2E7D32</color>
+    <color name="vexel_warning">#F9A825</color>
+    <color name="vexel_error">#C62828</color>
+</resources>

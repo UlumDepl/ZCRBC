@@ -1,0 +1,195 @@
+name: Build
+
+on:
+  push:
+    branches: [main, master]
+    paths-ignore:
+      - '**.md'
+      - '.gitignore'
+  pull_request:
+    branches: [main, master]
+    paths-ignore:
+      - '**.md'
+      - '.gitignore'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 21 Temurin
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+
+      - name: Set up Android SDK and NDK
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$HOME/Android/Sdk}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(command -v sdkmanager || true)"
+          fi
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "sdkmanager tidak ditemukan di $SDK_ROOT/cmdline-tools/latest/bin" >&2
+            exit 1
+          fi
+
+          MISSING=()
+          [ -d "$SDK_ROOT/platforms/android-37.0" ] || MISSING+=("platforms;android-37.0")
+          [ -d "$SDK_ROOT/build-tools/37.0.0" ] || MISSING+=("build-tools;37.0.0")
+          [ -d "$SDK_ROOT/platform-tools" ] || MISSING+=("platform-tools")
+          [ -d "$SDK_ROOT/cmake/3.22.1" ] || MISSING+=("cmake;3.22.1")
+          [ -d "$SDK_ROOT/ndk/29.0.14206865" ] || MISSING+=("ndk;29.0.14206865")
+
+          if [ "${#MISSING[@]}" -gt 0 ]; then
+            LIC_EXIT=0
+            set +o pipefail
+            yes | "$SDKMANAGER" --licenses > /dev/null || LIC_EXIT=$?
+            set -o pipefail
+            if [ "$LIC_EXIT" -ne 0 ]; then
+              echo "Gagal menyetujui lisensi Android SDK dengan exit $LIC_EXIT" >&2
+              exit "$LIC_EXIT"
+            fi
+            "$SDKMANAGER" --install "${MISSING[@]}"
+          fi
+
+          if [ ! -e "$SDK_ROOT/platforms/android-37" ] && [ -d "$SDK_ROOT/platforms/android-37.0" ]; then
+            ln -sfn android-37.0 "$SDK_ROOT/platforms/android-37"
+          fi
+
+      - name: Build APK and run unit tests
+        id: build
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          ORG_GRADLE_PROJECT_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+
+          if [ -n "${KEYSTORE_BASE64:-}" ] && \
+             [ -n "${ORG_GRADLE_PROJECT_KEYSTORE_PASSWORD:-}" ] && \
+             [ -n "${ORG_GRADLE_PROJECT_KEY_ALIAS:-}" ] && \
+             [ -n "${ORG_GRADLE_PROJECT_KEY_PASSWORD:-}" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/vexel-release.jks"
+            if [ ! -s "$RUNNER_TEMP/vexel-release.jks" ]; then
+              echo "Hasil decode keystore kosong." >&2
+              exit 1
+            fi
+            export ORG_GRADLE_PROJECT_KEYSTORE_FILE="$RUNNER_TEMP/vexel-release.jks"
+            echo "variant=release" >> "$GITHUB_OUTPUT"
+            ./gradlew :app:testDebugUnitTest :app:assembleRelease --no-daemon --warning-mode=summary --stacktrace
+          else
+            unset ORG_GRADLE_PROJECT_KEYSTORE_FILE
+            unset ORG_GRADLE_PROJECT_KEYSTORE_PASSWORD
+            unset ORG_GRADLE_PROJECT_KEY_ALIAS
+            unset ORG_GRADLE_PROJECT_KEY_PASSWORD
+            echo "::notice::Signing secrets tidak lengkap; menjalankan build debug."
+            echo "variant=debug" >> "$GITHUB_OUTPUT"
+            ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon --warning-mode=summary --stacktrace
+          fi
+
+      - name: Upload unit test report on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: vexel-test-reports
+          path: |
+            app/build/test-results/**/*.xml
+            app/build/reports/tests/**
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload APK artifact
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: vexel-${{ steps.build.outputs.variant }}-apk
+          path: |
+            app/build/outputs/apk/**/*.apk
+            !app/build/outputs/apk/**/*-unsigned.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload APK to Telegram
+        if: success() && github.event_name != 'pull_request'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          BUILD_VARIANT: ${{ steps.build.outputs.variant }}
+        run: |
+          if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
+            echo "::notice::Secret Telegram belum diatur; melewati unggah Telegram."
+            exit 0
+          fi
+
+          shopt -s nullglob
+          APK_PATH=""
+          for f in "app/build/outputs/apk/${BUILD_VARIANT}"/*.apk; do
+            if [ -f "$f" ] && [[ "$f" != *-unsigned.apk ]]; then
+              APK_PATH="$f"
+              break
+            fi
+          done
+
+          if [ -z "$APK_PATH" ]; then
+            echo "::warning::Tidak ada APK non-unsigned ditemukan untuk variant $BUILD_VARIANT."
+            exit 0
+          fi
+
+          APK_SIZE=$(stat -c%s "$APK_PATH")
+          if [ "$APK_SIZE" -gt 52428800 ]; then
+            echo "::warning::Ukuran APK $APK_SIZE bytes melebihi batas Telegram 52428800 bytes."
+            exit 0
+          fi
+
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+          APK_MB=$(awk -v s="$APK_SIZE" 'BEGIN { printf "%.2f", s / 1048576 }')
+          CAPTION=$(printf 'Vexel APK\nVariant: %s\nFile: %s\nUkuran: %s MB\nBranch: %s\nCommit: %s' \
+            "$BUILD_VARIANT" "$(basename "$APK_PATH")" "$APK_MB" "$GITHUB_REF_NAME" "$SHORT_SHA")
+          RESP_FILE="$RUNNER_TEMP/tg_resp.json"
+
+          HTTP_CODE=$(printf 'url = "https://api.telegram.org/bot%s/sendDocument"\n' "$TELEGRAM_BOT_TOKEN" | \
+            curl -sS --retry 2 --retry-delay 3 --max-time 120 \
+              -K - \
+              -o "$RESP_FILE" \
+              -w "%{http_code}" \
+              -F "chat_id=$TELEGRAM_CHAT_ID" \
+              -F "caption=$CAPTION" \
+              -F "document=@$APK_PATH")
+
+          if [ "$HTTP_CODE" != "200" ] || ! grep -qE '"ok":[[:space:]]*true' "$RESP_FILE"; then
+            echo "Unggah Telegram gagal dengan HTTP $HTTP_CODE:" >&2
+            cat "$RESP_FILE" >&2
+            exit 1
+          fi
+
+      - name: Clean up temporary files
+        if: always()
+        run: rm -f "$RUNNER_TEMP/vexel-release.jks" "$RUNNER_TEMP/tg_resp.json"
