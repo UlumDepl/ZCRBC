@@ -15,6 +15,7 @@ import com.pikoforge.vexel.daemon.IVexelDaemonService
 import com.pikoforge.vexel.daemon.VexelDaemonService
 import rikka.shizuku.Shizuku
 import rikka.shizuku.Shizuku.UserServiceArgs
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Status koneksi ke Shizuku UserService.
@@ -38,7 +39,7 @@ class ShizukuBridge(private val context: Context) {
     private var serviceArgs: UserServiceArgs? = null
     private var serviceConnection: ServiceConnection? = null
     private var daemonService: IVexelDaemonService? = null
-    private val statusListeners = mutableListOf<(ShizukuConnectionStatus) -> Unit>()
+    private val statusListeners = CopyOnWriteArrayList<(ShizukuConnectionStatus) -> Unit>()
     private var isBound = false
 
     private val permissionListener =

@@ -16,6 +16,9 @@ class NodeValidatorTest {
         assertTrue(NodeValidator.isPathValid("/proc/version"))
         assertTrue(NodeValidator.isPathValid("/proc/cpuinfo"))
         assertTrue(NodeValidator.isPathValid("/proc/loadavg"))
+        assertTrue(NodeValidator.isPathValid("/proc/stat"))
+        assertTrue(NodeValidator.isPathValid("/sys/devices/platform/13000000.mali/utilization"))
+        assertTrue(NodeValidator.isPathValid("/sys/devices/platform/12340000.gpu/utilization"))
     }
 
     @Test
@@ -35,6 +38,7 @@ class NodeValidatorTest {
         assertFalse(NodeValidator.isPathValid("/etc/passwd"))
         assertFalse(NodeValidator.isPathValid("/data/local/tmp/secret"))
         assertFalse(NodeValidator.isPathValid("/sys/kernel/debug/something"))
+        assertFalse(NodeValidator.isPathValid("/sys/devices/platform/evil/secret"))
         assertFalse(NodeValidator.isPathValid(""))
         assertFalse(NodeValidator.isPathValid(" "))
     }
@@ -89,15 +93,15 @@ class NodeValidatorTest {
     @Test
     fun parseLongListHandlesValidAndInvalid() {
         assertTrue(NodeValidator.parseLongList("384000,1000000,2400000") == listOf(384000L, 1000000L, 2400000L))
-        assertTrue(NodeValidator.parseLongList("") == emptyList())
-        assertTrue(NodeValidator.parseLongList("abc,def") == emptyList())
+        assertTrue(NodeValidator.parseLongList("") == emptyList<Long>())
+        assertTrue(NodeValidator.parseLongList("abc,def") == emptyList<Long>())
         assertTrue(NodeValidator.parseLongList("100,abc,200") == listOf(100L, 200L))
     }
 
     @Test
     fun parseStringListHandlesValidAndInvalid() {
         assertTrue(NodeValidator.parseStringList("noop,cfq,deadline") == listOf("noop", "cfq", "deadline"))
-        assertTrue(NodeValidator.parseStringList("") == emptyList())
+        assertTrue(NodeValidator.parseStringList("") == emptyList<String>())
         assertTrue(NodeValidator.parseStringList("noop,,cfq") == listOf("noop", "cfq"))
     }
 }

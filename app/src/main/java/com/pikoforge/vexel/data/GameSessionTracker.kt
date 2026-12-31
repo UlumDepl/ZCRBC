@@ -4,11 +4,14 @@ import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.os.DeadObjectException
+import android.os.RemoteException
 import android.util.Log
 import com.pikoforge.vexel.core.FixedFrameHistogram
 import com.pikoforge.vexel.core.LatencyBatchResult
 import com.pikoforge.vexel.core.NativeEngine
 import com.pikoforge.vexel.core.PrivilegeManager
+import com.pikoforge.vexel.core.ShizukuBridge
 import com.pikoforge.vexel.core.TweakPreset
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +21,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /** Snapshot metrik FPS langsung untuk Dashboard. */
 data class LiveFpsMetrics(
@@ -29,16 +34,18 @@ data class LiveFpsMetrics(
 
 /**
  * Pelacak sesi game dengan FixedFrameHistogram O(1).
- * Menggunakan coroutine delay di background scope tanpa Thread.sleep.
+ * Seluruh state mutabel dilindungi ReentrantLock dan memakai coroutine delay.
  */
 class GameSessionTracker(
     private val context: Context,
     private val store: GameSessionStore,
     private val nativeEngine: NativeEngine?,
     private val privilegeManager: PrivilegeManager,
+    private val shizukuBridge: ShizukuBridge? = null,
     private val fpsCollector: (String, Long) -> LatencyBatchResult?
 ) {
 
+    private val stateLock = ReentrantLock()
     private var currentPackage: String? = null
     private var sessionStartTime: Long = 0L
     private var lastCursorNs: Long = 0L
@@ -52,12 +59,12 @@ class GameSessionTracker(
     private var trackingJob: Job? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    fun currentFpsMetrics(): LiveFpsMetrics? {
+    fun currentFpsMetrics(): LiveFpsMetrics? = stateLock.withLock {
         if (currentPackage == null || fpsHistogram.totalFrames() == 0L) {
-            return null
+            return@withLock null
         }
         val avg = fpsHistogram.avgFps()
-        return LiveFpsMetrics(
+        LiveFpsMetrics(
             avgFps = avg,
             low1PercentFps = fpsHistogram.p99Fps(),
             frameTimeMs = if (avg > 0.0) 1000.0 / avg else 0.0,
@@ -108,56 +115,67 @@ class GameSessionTracker(
 
     /** Mulai pelacakan sesi baru jika paket game berubah. */
     fun maybeStartSession(packageName: String, currentPreset: TweakPreset) {
-        if (currentPackage == packageName) return
+        val alreadyTracking = stateLock.withLock { currentPackage == packageName }
+        if (alreadyTracking) return
         endCurrentSession()
-        currentPackage = packageName
-        sessionStartTime = System.currentTimeMillis()
-        lastCursorNs = 0L
-        presetAtStart = currentPreset
-        fpsMethod = "IDLE"
-        fpsHistogram.reset()
-        powerSamples.clear()
-        tempSamplesC.clear()
+        stateLock.withLock {
+            currentPackage = packageName
+            sessionStartTime = System.currentTimeMillis()
+            lastCursorNs = 0L
+            presetAtStart = currentPreset
+            fpsMethod = "IDLE"
+            fpsHistogram.reset()
+            powerSamples.clear()
+            tempSamplesC.clear()
+        }
         startTrackingLoop()
     }
 
     /** Akhiri sesi saat ini dan simpan jika durasi >= minimal. */
     fun endCurrentSession() {
         stopTrackingLoop()
-        val pkg = currentPackage ?: return
-        val durationSeconds = ((System.currentTimeMillis() - sessionStartTime) / 1000L).toInt()
-
-        if (durationSeconds >= MIN_SESSION_SECONDS) {
+        val summary: GameSessionSummary? = stateLock.withLock {
+            val pkg = currentPackage ?: return@withLock null
+            val durationSeconds = ((System.currentTimeMillis() - sessionStartTime) / 1000L).toInt()
             val avgFps = fpsHistogram.avgFps()
             val low1Fps = fpsHistogram.p99Fps()
-            val avgPower = if (powerSamples.isNotEmpty()) powerSamples.average() else 0.0
-            val peakTempC = tempSamplesC.maxOrNull() ?: 0.0
+            val powerCopy = powerSamples.toList()
+            val tempCopy = tempSamplesC.toList()
+            val avgPower = if (powerCopy.isNotEmpty()) powerCopy.average() else 0.0
+            val peakTempC = tempCopy.maxOrNull() ?: 0.0
             val fpsPerWatt = if (avgPower > 0.0) avgFps / (avgPower / 1000.0) else 0.0
+            val recordedMethod = fpsMethod
+            val recordedPreset = presetAtStart.name
 
-            store.saveSession(
+            currentPackage = null
+            sessionStartTime = 0L
+            lastCursorNs = 0L
+            presetAtStart = TweakPreset.Balanced
+            fpsMethod = "IDLE"
+            fpsHistogram.reset()
+            powerSamples.clear()
+            tempSamplesC.clear()
+
+            if (durationSeconds >= MIN_SESSION_SECONDS) {
                 GameSessionSummary(
                     packageName = pkg,
                     durationSeconds = durationSeconds,
-                    presetName = presetAtStart.name,
+                    presetName = recordedPreset,
                     avgFps = avgFps,
                     low1PercentFps = low1Fps,
                     avgPowerMw = avgPower,
                     fpsPerWatt = fpsPerWatt,
                     peakTempC = peakTempC,
                     endTimestampMillis = System.currentTimeMillis(),
-                    fpsMethod = fpsMethod
+                    fpsMethod = recordedMethod
                 )
-            )
+            } else {
+                null
+            }
         }
-
-        currentPackage = null
-        sessionStartTime = 0L
-        lastCursorNs = 0L
-        presetAtStart = TweakPreset.Balanced
-        fpsMethod = "IDLE"
-        fpsHistogram.reset()
-        powerSamples.clear()
-        tempSamplesC.clear()
+        if (summary != null) {
+            store.saveSession(summary)
+        }
     }
 
     /** Ambil sesi terakhir dan delta vs sesi sebelumnya. */
@@ -172,26 +190,67 @@ class GameSessionTracker(
     private fun startTrackingLoop() {
         stopTrackingLoop()
         trackingJob = scope.launch {
-            while (isActive && currentPackage != null) {
-                val pkg = currentPackage ?: break
-                fpsCollector(pkg, lastCursorNs)?.let { result ->
-                    fpsMethod = result.fpsMethod
-                    lastCursorNs = result.newCursorNs
-                    if (!result.paused) {
-                        for (delta in result.frameDeltasMs) {
-                            fpsHistogram.addFrameDeltaMs(delta)
+            while (isActive) {
+                val (pkg, cursor) = stateLock.withLock {
+                    val activePkg = currentPackage ?: return@withLock null to 0L
+                    activePkg to lastCursorNs
+                }
+                if (pkg == null) break
+
+                val fpsResult = fpsCollector(pkg, cursor)
+                if (fpsResult != null) {
+                    stateLock.withLock {
+                        if (currentPackage == pkg) {
+                            fpsMethod = fpsResult.fpsMethod
+                            lastCursorNs = fpsResult.newCursorNs
+                            if (!fpsResult.paused) {
+                                for (delta in fpsResult.frameDeltasMs) {
+                                    fpsHistogram.addFrameDeltaMs(delta)
+                                }
+                            }
                         }
                     }
                 }
 
-                if (nativeEngine != null && NativeEngine.isAvailable && privilegeManager.isFullAccess()) {
-                    val telemetry = nativeEngine.nativeSampleFastTelemetry()
-                    parseTelemetryValue(telemetry, "battery_power_mw")?.let { powerSamples.add(it) }
-                    parsePeakThermalCelsius(telemetry)?.let { tempSamplesC.add(it) }
+                if (privilegeManager.isFullAccess()) {
+                    val telemetry = sampleTelemetryWire()
+                    if (telemetry.isNotEmpty() && !telemetry.startsWith("error=")) {
+                        val powerMw = parseTelemetryValue(telemetry, "battery_power_mw")
+                        val peakTemp = parsePeakThermalCelsius(telemetry)
+                        stateLock.withLock {
+                            if (currentPackage == pkg) {
+                                if (powerMw != null) powerSamples.add(powerMw)
+                                if (peakTemp != null) tempSamplesC.add(peakTemp)
+                            }
+                        }
+                    }
                 }
 
                 delay(SAMPLE_INTERVAL_MS)
             }
+        }
+    }
+
+    private fun sampleTelemetryWire(): String {
+        val bridge = shizukuBridge
+        if (bridge != null && bridge.isDaemonBound()) {
+            val remote = try {
+                bridge.getDaemonService()?.sampleTelemetryJson().orEmpty()
+            } catch (e: DeadObjectException) {
+                Log.w(TAG, "Daemon binder died while sampling telemetry", e)
+                ""
+            } catch (e: RemoteException) {
+                Log.w(TAG, "RemoteException while sampling daemon telemetry", e)
+                ""
+            }
+            if (remote.isNotEmpty() && !remote.startsWith("error=")) {
+                return remote
+            }
+        }
+        return if (nativeEngine != null && NativeEngine.isAvailable) {
+            nativeEngine.nativeSampleFastTelemetry()
+        } else {
+            ""
         }
     }
 

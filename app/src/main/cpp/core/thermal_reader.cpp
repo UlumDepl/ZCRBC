@@ -82,10 +82,9 @@ std::vector<ThermalZoneInfo> ReadAllThermalZones(utils::PersistentFdPool& fd_poo
     return zones;
 }
 
-std::vector<ThermalInfo> DiscoverThermalZones(utils::PersistentFdPool& fd_pool) {
+std::vector<ThermalInfo> AggregateThermalZones(const std::vector<ThermalZoneInfo>& zones) {
     std::vector<ThermalInfo> result;
     std::unordered_map<std::string, size_t> type_index;
-    auto zones = ReadAllThermalZones(fd_pool);
 
     for (const auto& zone : zones) {
         if (!zone.has_temp) {
@@ -111,6 +110,10 @@ std::vector<ThermalInfo> DiscoverThermalZones(utils::PersistentFdPool& fd_pool) 
     }
 
     return result;
+}
+
+std::vector<ThermalInfo> DiscoverThermalZones(utils::PersistentFdPool& fd_pool) {
+    return AggregateThermalZones(ReadAllThermalZones(fd_pool));
 }
 
 }  // namespace vexel::core

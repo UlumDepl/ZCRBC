@@ -111,18 +111,29 @@ class TweakEngine(
         }
 
         return applyLock.withLock {
-            val results = nodeMap.map { (node, value) ->
-                rootShell.writeNode(node, value)
+            val failedNodes = mutableListOf<String>()
+            var restoredCount = 0
+            nodeMap.forEach { (node, value) ->
+                when (val result = rootShell.writeNode(node, value)) {
+                    is TweakResult.Success -> restoredCount++
+                    is TweakResult.Unsupported -> failedNodes.add("$node: ${result.reason}")
+                    is TweakResult.PermissionDenied -> failedNodes.add("$node: denied")
+                    is TweakResult.RootUnavailable -> failedNodes.add("$node: root_unavailable")
+                    is TweakResult.InvalidValue -> failedNodes.add("$node: ${result.reason}")
+                    is TweakResult.IoError -> failedNodes.add("$node: ${result.message}")
+                }
             }
 
-            settings.clearSnapshot()
-            settings.setActivePreset(TweakPreset.Balanced)
-            baselineStore.clearSnapshot()
-
-            if (results.any { it is TweakResult.Success }) {
-                TweakResult.Success("Default values restored")
+            if (failedNodes.isEmpty()) {
+                settings.clearSnapshot()
+                settings.setActivePreset(TweakPreset.Balanced)
+                baselineStore.clearSnapshot()
+                TweakResult.Success("Default values restored ($restoredCount nodes)")
             } else {
-                TweakResult.Unsupported("restore", "No node accepted restored value")
+                TweakResult.IoError(
+                    "restore",
+                    "Restore parsial gagal untuk ${failedNodes.size} node: ${failedNodes.joinToString("; ")}"
+                )
             }
         }
     }

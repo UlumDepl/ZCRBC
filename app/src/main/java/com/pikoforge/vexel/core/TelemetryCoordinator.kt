@@ -84,6 +84,11 @@ class TelemetryCoordinator(
         resumePolling()
     }
 
+    fun pause() {
+        pausePolling()
+        setTimestatsSafe(false)
+    }
+
     fun stop() {
         isShutdown = true
         pausePolling()

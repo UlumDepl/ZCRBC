@@ -7,8 +7,7 @@
 
     <style name="Theme.Vexel.Splash" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/splash_screen_background</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_screen_animated</item>
-        <item name="windowSplashScreenAnimationDuration">1400</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo_inset</item>
         <item name="postSplashScreenTheme">@style/Theme.Vexel</item>
     </style>
 

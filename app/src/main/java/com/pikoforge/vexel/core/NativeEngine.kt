@@ -49,6 +49,12 @@ data class IoSchedulerInfo(
 class NativeEngine {
 
     companion object {
+        private var _available = false
+        private var _loadError: Throwable? = null
+
+        val isAvailable: Boolean get() = _available
+        val loadError: Throwable? get() = _loadError
+
         init {
             try {
                 System.loadLibrary("vexelcore")
@@ -58,12 +64,6 @@ class NativeEngine {
                 _loadError = e
             }
         }
-
-        private var _available = false
-        private var _loadError: Throwable? = null
-
-        val isAvailable: Boolean get() = _available
-        val loadError: Throwable? get() = _loadError
     }
 
     external fun nativeGetDeviceSnapshot(): String

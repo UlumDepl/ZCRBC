@@ -1,6 +1,7 @@
 package com.pikoforge.vexel.data
 
 import android.content.Context
+import com.pikoforge.vexel.core.PrivilegeMode
 import com.pikoforge.vexel.core.TweakPreset
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,6 +35,15 @@ class SettingsStore(context: Context) {
     private val _thermalLimitCelsiusFlow = MutableStateFlow(getThermalLimitCelsius())
     val thermalLimitCelsiusFlow: StateFlow<Int> = _thermalLimitCelsiusFlow.asStateFlow()
 
+    private val _privilegeModeFlow = MutableStateFlow(getPrivilegeMode())
+    val privilegeModeFlow: StateFlow<PrivilegeMode> = _privilegeModeFlow.asStateFlow()
+
+    private val _rootRiskAcceptedFlow = MutableStateFlow(isRootRiskAccepted())
+    val rootRiskAcceptedFlow: StateFlow<Boolean> = _rootRiskAcceptedFlow.asStateFlow()
+
+    private val _onboardingCompleteFlow = MutableStateFlow(isOnboardingComplete())
+    val onboardingCompleteFlow: StateFlow<Boolean> = _onboardingCompleteFlow.asStateFlow()
+
     // --- Theme ---
     fun getThemeMode(): ThemeMode {
         return when (prefs.getString(KEY_THEME_MODE, "system")) {
@@ -51,6 +61,35 @@ class SettingsStore(context: Context) {
         }
         prefs.edit().putString(KEY_THEME_MODE, value).apply()
         _themeModeFlow.value = mode
+    }
+
+    // --- Onboarding ---
+    fun isOnboardingComplete(): Boolean = prefs.getBoolean(KEY_ONBOARDING_COMPLETE, false)
+
+    fun setOnboardingComplete(complete: Boolean) {
+        prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETE, complete).apply()
+        _onboardingCompleteFlow.value = complete
+    }
+
+    // --- Privilege mode ---
+    fun getPrivilegeMode(): PrivilegeMode {
+        return when (prefs.getString(KEY_PRIVILEGE_MODE, "basic")) {
+            "shizuku" -> PrivilegeMode.SHIZUKU
+            "root" -> PrivilegeMode.ROOT
+            else -> PrivilegeMode.BASIC
+        }
+    }
+
+    fun setPrivilegeMode(mode: PrivilegeMode) {
+        prefs.edit().putString(KEY_PRIVILEGE_MODE, mode.wireValue).apply()
+        _privilegeModeFlow.value = mode
+    }
+
+    fun isRootRiskAccepted(): Boolean = prefs.getBoolean(KEY_ROOT_RISK_ACCEPTED, false)
+
+    fun setRootRiskAccepted(accepted: Boolean) {
+        prefs.edit().putBoolean(KEY_ROOT_RISK_ACCEPTED, accepted).apply()
+        _rootRiskAcceptedFlow.value = accepted
     }
 
     // --- Polling interval ---
@@ -139,6 +178,9 @@ class SettingsStore(context: Context) {
         private const val KEY_GRACE_MILLIS = "grace_millis"
         private const val KEY_THERMAL_LIMIT_C = "thermal_limit_celsius"
         private const val KEY_AUTO_TWEAK_GAME = "auto_tweak_game"
+        private const val KEY_PRIVILEGE_MODE = "privilege_mode"
+        private const val KEY_ROOT_RISK_ACCEPTED = "root_risk_accepted"
+        private const val KEY_ONBOARDING_COMPLETE = "onboarding_complete"
         private const val KEY_MONITORING_ENABLED = "monitoring_enabled"
     }
 }

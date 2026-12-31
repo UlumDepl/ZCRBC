@@ -1,25 +1,32 @@
 package com.pikoforge.vexel.ui.screen
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Balance
+import androidx.compose.material.icons.rounded.BatterySaver
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,334 +34,242 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.pikoforge.vexel.VexelApplication
-import com.pikoforge.vexel.core.CpuClusterInfo
-import com.pikoforge.vexel.core.IoSchedulerInfo
-import com.pikoforge.vexel.core.NativeEngine
 import com.pikoforge.vexel.core.PrivilegeManager
 import com.pikoforge.vexel.core.TweakEngine
 import com.pikoforge.vexel.core.TweakPreset
 import com.pikoforge.vexel.core.TweakResult
-import com.pikoforge.vexel.ui.theme.VexelSemanticColors
+import com.pikoforge.vexel.ui.LocalVexelToast
+import com.pikoforge.vexel.ui.components.VexelCard
+import com.pikoforge.vexel.ui.components.VexelLoadingDialog
+import com.pikoforge.vexel.ui.components.VexelSquircleIcon
+import com.pikoforge.vexel.ui.components.vexelBackdropBlur
+import com.pikoforge.vexel.ui.theme.LocalVexelPalette
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
 fun TweaksScreen(
-    nativeEngine: NativeEngine,
     tweakEngine: TweakEngine,
     privilegeManager: PrivilegeManager
 ) {
+    val canWrite by privilegeManager.canWriteFlow.collectAsState()
+    val palette = LocalVexelPalette.current
+    val showToast = LocalVexelToast.current
     val scope = rememberCoroutineScope()
-    val isDark = isSystemInDarkTheme()
-    val settings = VexelApplication.instance.settings
 
-    var clusters by remember { mutableStateOf<List<CpuClusterInfo>>(emptyList()) }
-    var schedulers by remember { mutableStateOf<List<IoSchedulerInfo>>(emptyList()) }
-    var selectedPreset by remember { mutableStateOf(settings.getActivePreset()) }
-    var presetMenuOpen by remember { mutableStateOf(false) }
-    var resultMessage by remember { mutableStateOf("") }
-    var resultType by remember { mutableStateOf("") }
-    var showConfirmDialog by remember { mutableStateOf(false) }
-    var presetToApply by remember { mutableStateOf<TweakPreset?>(null) }
+    var processing by remember { mutableStateOf(false) }
+    var lastMessage by remember { mutableStateOf<String?>(null) }
+    var lastIsError by remember { mutableStateOf(false) }
 
-    LaunchedEffect(nativeEngine) {
-        if (NativeEngine.isAvailable) {
-            val loadedClusters = withContext(Dispatchers.IO) { nativeEngine.getCpuClusters() }
-            val loadedSchedulers = withContext(Dispatchers.IO) { nativeEngine.getIoSchedulers() }
-            clusters = loadedClusters
-            schedulers = loadedSchedulers
-        }
-    }
-
-    fun showResult(result: TweakResult) {
-        when (result) {
-            is TweakResult.Success -> {
-                resultMessage = "Berhasil: ${result.message}"
-                resultType = "success"
-            }
-            is TweakResult.RootUnavailable -> {
-                resultMessage = "Gagal: Akses root tidak tersedia"
-                resultType = "error"
-            }
-            is TweakResult.PermissionDenied -> {
-                resultMessage = "Gagal: Izin ditolak pada ${result.node}"
-                resultType = "error"
-            }
-            is TweakResult.Unsupported -> {
-                resultMessage = "Tidak didukung: ${result.reason}"
-                resultType = "warning"
-            }
-            is TweakResult.InvalidValue -> {
-                resultMessage = "Nilai tidak valid: ${result.reason}"
-                resultType = "error"
-            }
-            is TweakResult.IoError -> {
-                resultMessage = "Gagal I/O: ${result.message}"
-                resultType = "error"
+    fun executeAction(label: String, action: suspend () -> TweakResult) {
+        if (processing || !canWrite) return
+        processing = true
+        scope.launch {
+            try {
+                val res = withContext(Dispatchers.IO) { action() }
+                val text = renderResult(res)
+                lastMessage = text
+                lastIsError = res !is TweakResult.Success
+                showToast(text)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val text = "Gagal $label: ${e.message ?: "error"}"
+                lastMessage = text
+                lastIsError = true
+                showToast(text)
+            } finally {
+                processing = false
             }
         }
     }
 
     Column(
         modifier = Modifier
+            .fillMaxSize()
+            .vexelBackdropBlur(processing)
+            .statusBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(text = "Tweak", style = MaterialTheme.typography.titleLarge)
+        Text(
+            text = "Tweaks",
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Text(
+            text = "Preset CPU, governor, dan I/O scheduler berbasis validasi node.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
 
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = "Preset",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
-                TextButton(
-                    onClick = { presetMenuOpen = true },
-                    modifier = Modifier.fillMaxWidth()
+        if (!canWrite) {
+            VexelCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(text = "Pilih: ${selectedPreset.label}")
-                }
-                DropdownMenu(
-                    expanded = presetMenuOpen,
-                    onDismissRequest = { presetMenuOpen = false }
-                ) {
-                    TweakPreset.all.forEach { preset ->
-                        DropdownMenuItem(
-                            text = { Text(text = preset.label) },
-                            onClick = {
-                                presetMenuOpen = false
-                                selectedPreset = preset
-                                presetToApply = preset
-                                showConfirmDialog = true
-                            }
+                    VexelSquircleIcon(size = 40.dp, gradient = false) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shield,
+                            contentDescription = null,
+                            tint = palette.warning,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Akses tulis diperlukan",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Aktifkan mode Root atau Shizuku uid=0 di menu Pengaturan untuk menerapkan preset.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             }
         }
 
-        if (!privilegeManager.isFullAccess()) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+        Text(
+            text = "Profil Performa",
+            style = MaterialTheme.typography.labelLarge,
+            color = palette.primaryText,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+
+        TweakPreset.all.forEach { preset ->
+            val icon = when (preset) {
+                TweakPreset.Performance -> Icons.Rounded.Bolt
+                TweakPreset.BatterySaver -> Icons.Rounded.BatterySaver
+                else -> Icons.Rounded.Balance
+            }
+            val desc = when (preset) {
+                TweakPreset.Performance -> "Fokus responsivitas frekuensi puncak cluster CPU."
+                TweakPreset.BatterySaver -> "Prioritas efisiensi daya dengan frekuensi hemat."
+                else -> "Penyesuaian seimbang untuk pemakaian harian."
+            }
+            TweakActionCard(
+                icon = icon,
+                title = preset.label,
+                subtitle = desc,
+                enabled = canWrite && !processing,
+                onClick = { executeAction(preset.label) { tweakEngine.applyPreset(preset) } }
+            )
+        }
+
+        Text(
+            text = "Pemulihan",
+            style = MaterialTheme.typography.labelLarge,
+            color = palette.primaryText,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+
+        TweakActionCard(
+            icon = Icons.Rounded.Restore,
+            title = "Pulihkan Default",
+            subtitle = "Kembalikan seluruh node sysfs dari snapshot baseline awal.",
+            enabled = canWrite && !processing,
+            gradient = false,
+            onClick = { executeAction("restore") { tweakEngine.restoreDefaults() } }
+        )
+
+        if (lastMessage != null) {
+            Surface(
+                shape = CircleShape,
+                color = palette.tileSurface
             ) {
                 Text(
-                    text = "Akses root tidak tersedia. Fitur tweak memerlukan hak akses penuh.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.padding(16.dp)
+                    text = lastMessage.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (lastIsError) palette.danger else palette.success,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                 )
             }
         }
 
-        if (clusters.isNotEmpty()) {
-            Text(text = "Governor per Cluster", style = MaterialTheme.typography.titleMedium)
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                clusters.forEach { cluster ->
-                    ClusterGovernorRow(
-                        cluster = cluster,
-                        onGovernorChanged = { governor ->
-                            scope.launch {
-                                val result = withContext(Dispatchers.IO) {
-                                    tweakEngine.applyGovernor(
-                                        "/sys/devices/system/cpu/cpu${cluster.cpus.firstOrNull() ?: 0}/cpufreq/scaling_governor",
-                                        governor,
-                                        cluster.availableGovernors
-                                    )
-                                }
-                                showResult(result)
-                            }
-                        }
-                    )
-                }
-            }
-        }
-
-        if (schedulers.isNotEmpty()) {
-            Text(text = "I/O Scheduler", style = MaterialTheme.typography.titleMedium)
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                schedulers.forEach { io ->
-                    SchedulerRow(
-                        io = io,
-                        onSchedulerChanged = { sched ->
-                            scope.launch {
-                                val result = withContext(Dispatchers.IO) {
-                                    tweakEngine.applyIoScheduler(io.device, sched, io.availableSchedulers)
-                                }
-                                showResult(result)
-                            }
-                        }
-                    )
-                }
-            }
-        }
-
-        if (resultMessage.isNotEmpty()) {
-            val containerColor = when (resultType) {
-                "success" -> if (isDark) VexelSemanticColors.SuccessContainerDark else VexelSemanticColors.SuccessContainerLight
-                "error" -> MaterialTheme.colorScheme.errorContainer
-                else -> if (isDark) VexelSemanticColors.WarningContainerDark else VexelSemanticColors.WarningContainerLight
-            }
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                colors = CardDefaults.cardColors(containerColor = containerColor)
-            ) {
-                Text(
-                    text = resultMessage,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(12.dp)
-                )
-            }
-        }
-
-        Button(
-            onClick = {
-                scope.launch {
-                    val result = withContext(Dispatchers.IO) {
-                        tweakEngine.restoreDefaults()
-                    }
-                    showResult(result)
-                }
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(text = "Pulihkan Default")
-        }
+        Spacer(
+            modifier = Modifier
+                .navigationBarsPadding()
+                .height(92.dp)
+        )
     }
 
-    val pendingPreset = presetToApply
-    if (showConfirmDialog && pendingPreset != null) {
-        AlertDialog(
-            onDismissRequest = {
-                showConfirmDialog = false
-                presetToApply = null
-            },
-            title = { Text(text = "Konfirmasi Preset") },
-            text = { Text(text = "Terapkan preset ${pendingPreset.label}? Ini akan mengubah governor dan frekuensi CPU.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showConfirmDialog = false
-                        presetToApply = null
-                        scope.launch {
-                            val result = withContext(Dispatchers.IO) {
-                                tweakEngine.applyPreset(pendingPreset)
-                            }
-                            showResult(result)
-                        }
-                    }
-                ) {
-                    Text(text = "Terapkan")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showConfirmDialog = false
-                        presetToApply = null
-                    }
-                ) {
-                    Text(text = "Batal")
-                }
-            }
-        )
+    if (processing) {
+        VexelLoadingDialog(message = "Memproses...")
     }
 }
 
 @Composable
-private fun ClusterGovernorRow(
-    cluster: CpuClusterInfo,
-    onGovernorChanged: (String) -> Unit
+private fun TweakActionCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    enabled: Boolean,
+    gradient: Boolean = true,
+    onClick: () -> Unit
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
-    var selectedGov by remember(cluster.governor) { mutableStateOf(cluster.governor) }
-
-    Row(
+    val palette = LocalVexelPalette.current
+    VexelCard(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
+        onClick = if (enabled) onClick else null
     ) {
-        Text(
-            text = "CPU ${cluster.cpus.joinToString(",")}",
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f)
-        )
-        TextButton(
-            onClick = { menuOpen = true },
-            modifier = Modifier.wrapContentSize()
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(text = selectedGov)
-        }
-        DropdownMenu(
-            expanded = menuOpen,
-            onDismissRequest = { menuOpen = false }
-        ) {
-            cluster.availableGovernors.forEach { gov ->
-                DropdownMenuItem(
-                    text = { Text(text = gov) },
-                    onClick = {
-                        menuOpen = false
-                        selectedGov = gov
-                        onGovernorChanged(gov)
-                    }
+            VexelSquircleIcon(size = 40.dp, cornerRadius = 12.dp, gradient = gradient) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (gradient) MaterialTheme.colorScheme.onPrimary else palette.badgeFg,
+                    modifier = Modifier.size(20.dp)
                 )
             }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (enabled) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }
 
-@Composable
-private fun SchedulerRow(
-    io: IoSchedulerInfo,
-    onSchedulerChanged: (String) -> Unit
-) {
-    var schedulerMenuOpen by remember { mutableStateOf(false) }
-    var currentSched by remember(io.currentScheduler) { mutableStateOf(io.currentScheduler) }
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = io.device,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f)
-        )
-        TextButton(
-            onClick = { schedulerMenuOpen = true },
-            modifier = Modifier.wrapContentSize()
-        ) {
-            Text(text = currentSched)
-        }
-        DropdownMenu(
-            expanded = schedulerMenuOpen,
-            onDismissRequest = { schedulerMenuOpen = false }
-        ) {
-            io.availableSchedulers.forEach { sched ->
-                DropdownMenuItem(
-                    text = { Text(text = sched) },
-                    onClick = {
-                        schedulerMenuOpen = false
-                        currentSched = sched
-                        onSchedulerChanged(sched)
-                    }
-                )
-            }
-        }
-    }
+private fun renderResult(result: TweakResult): String = when (result) {
+    is TweakResult.Success -> "Berhasil: ${result.message}"
+    is TweakResult.Unsupported -> "Tidak didukung: ${result.reason}"
+    is TweakResult.PermissionDenied -> "Izin ditolak pada ${result.node}"
+    TweakResult.RootUnavailable -> "Root tidak tersedia"
+    is TweakResult.InvalidValue -> "Nilai tidak valid pada ${result.node}"
+    is TweakResult.IoError -> "Error I/O pada ${result.node}: ${result.message}"
 }

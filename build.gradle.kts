@@ -30,6 +30,7 @@ cmaker {
 val androidMinSdkVersion = 26
 val androidTargetSdkVersion = 37
 val androidCompileSdkVersion = 37
+val androidBuildToolsVersion = "37.0.0"
 val androidCompileNdkVersion by extra(libs.versions.ndk.get())
 val androidSourceCompatibility = JavaVersion.VERSION_21
 val androidTargetCompatibility = JavaVersion.VERSION_21
@@ -49,6 +50,7 @@ subprojects {
     plugins.withType(AndroidBasePlugin::class.java) {
         extensions.configure(CommonExtension::class.java) {
             compileSdk = androidCompileSdkVersion
+            buildToolsVersion = androidBuildToolsVersion
             ndkVersion = androidCompileNdkVersion
 
             defaultConfig {

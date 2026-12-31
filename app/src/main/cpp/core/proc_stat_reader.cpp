@@ -20,7 +20,11 @@ struct CpuTickCounter {
 std::mutex g_cpu_stat_mutex;
 bool g_have_prev_total = false;
 CpuTickCounter g_prev_total{};
-std::unordered_map<int, CpuTickCounter> g_prev_cores;
+
+std::unordered_map<int, CpuTickCounter>& PrevCores() {
+    static std::unordered_map<int, CpuTickCounter> cores;
+    return cores;
+}
 
 int64_t ParseFirstInt64(const std::string& s) {
     size_t pos = 0;
@@ -154,12 +158,13 @@ CpuLoadInfo ReadCpuLoad(utils::PersistentFdPool& fd_pool) {
         if (!ParseCoreIndex(label, core_idx)) {
             continue;
         }
-        auto prev_it = g_prev_cores.find(core_idx);
+        auto& prev_cores = PrevCores();
+        auto prev_it = prev_cores.find(core_idx);
         double core_load = 0.0;
-        if (prev_it != g_prev_cores.end()) {
+        if (prev_it != prev_cores.end()) {
             core_load = ComputeDeltaPercent(prev_it->second, curr);
         }
-        g_prev_cores[core_idx] = curr;
+        prev_cores[core_idx] = curr;
         per_core_entries.emplace_back(core_idx, core_load);
     }
 

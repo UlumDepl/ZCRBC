@@ -1,6 +1,5 @@
 package com.pikoforge.vexel.ui.screen
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +17,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,7 +43,6 @@ import com.pikoforge.vexel.core.TweakResult
 import com.pikoforge.vexel.core.resolveGpuCardVisibility
 import com.pikoforge.vexel.data.GameSessionStore
 import com.pikoforge.vexel.data.GameSessionSummary
-import com.pikoforge.vexel.ui.theme.VexelSemanticColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -61,7 +60,14 @@ fun DashboardScreen(
     val snapshot by telemetryCoordinator.telemetryFlow.collectAsState()
     var isMonitoring by remember { mutableStateOf(true) }
     var presetStatus by remember { mutableStateOf<String?>(null) }
+    var lastSession by remember { mutableStateOf<GameSessionSummary?>(null) }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(snapshot?.timestampMs) {
+        lastSession = withContext(Dispatchers.IO) {
+            gameSessionStore.loadSessions().firstOrNull()
+        }
+    }
 
     val gpuVisibility = remember(snapshot) {
         val snap = snapshot
@@ -76,7 +82,6 @@ fun DashboardScreen(
         }
     }
 
-    val lastSession = remember(snapshot) { gameSessionStore.loadSessions().firstOrNull() }
     val showGpuCard = gpuVisibility != GpuCardVisibility.HIDDEN
 
     Column(
@@ -111,7 +116,7 @@ fun DashboardScreen(
                                 onCheckedChange = { enabled ->
                                     isMonitoring = enabled
                                     if (enabled) telemetryCoordinator.start()
-                                    else telemetryCoordinator.setGameInForeground(false)
+                                    else telemetryCoordinator.pause()
                                 }
                             )
                         }
@@ -223,7 +228,7 @@ private fun statusSubtitle(
 @Composable
 private fun ModeChip(mode: String) {
     AssistChip(
-        onClick = {},
+        onClick = { /* display only */ },
         label = { Text(text = mode) },
         colors = AssistChipDefaults.assistChipColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -234,11 +239,10 @@ private fun ModeChip(mode: String) {
 
 @Composable
 private fun HeroFpsCard(snapshot: FastTelemetrySnapshot?) {
-    val isDark = isSystemInDarkTheme()
     val fpsSource = snapshot?.fpsMethod ?: "IDLE"
     val chipColor = when (fpsSource) {
-        "LATENCY" -> if (isDark) VexelSemanticColors.SuccessContainerDark else VexelSemanticColors.SuccessContainerLight
-        "TIMESTATS" -> if (isDark) VexelSemanticColors.WarningContainerDark else VexelSemanticColors.WarningContainerLight
+        "LATENCY" -> MaterialTheme.colorScheme.primaryContainer
+        "TIMESTATS" -> MaterialTheme.colorScheme.tertiaryContainer
         else -> MaterialTheme.colorScheme.surfaceVariant
     }
 
@@ -257,7 +261,7 @@ private fun HeroFpsCard(snapshot: FastTelemetrySnapshot?) {
                     style = MaterialTheme.typography.titleMedium
                 )
                 AssistChip(
-                    onClick = {},
+                    onClick = { /* display only */ },
                     label = { Text(text = fpsSource) },
                     colors = AssistChipDefaults.assistChipColors(containerColor = chipColor)
                 )

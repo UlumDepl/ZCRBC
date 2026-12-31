@@ -10,6 +10,7 @@ import com.pikoforge.vexel.core.ShizukuBridge
 import com.pikoforge.vexel.core.SurfaceFlingerParser
 import com.pikoforge.vexel.core.TelemetryCoordinator
 import com.pikoforge.vexel.core.TweakEngine
+import com.pikoforge.vexel.core.TweakPreset
 import com.pikoforge.vexel.core.detector.ForegroundDetector
 import com.pikoforge.vexel.core.detector.GameSessionState
 import com.pikoforge.vexel.core.detector.GameSessionStateMachine
@@ -19,9 +20,17 @@ import com.pikoforge.vexel.data.BaselineSnapshotStore
 import com.pikoforge.vexel.data.GameSessionStore
 import com.pikoforge.vexel.data.GameSessionTracker
 import com.pikoforge.vexel.data.SettingsStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /** Main application class. Inisialisasi libsu, Shizuku, telemetri, dan deteksi game. */
 class VexelApplication : Application() {
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     lateinit var settings: SettingsStore
         private set
@@ -73,12 +82,12 @@ class VexelApplication : Application() {
         rootShell = RootShell(verbose = BuildConfig.DEBUG)
         nativeEngine = NativeEngine()
         shizukuBridge = ShizukuBridge(this)
-        privilegeManager = PrivilegeManager(
+        privilegeManager = PrivilegeManager.init(
             context = this,
             rootShell = rootShell,
-            shizukuBridge = shizukuBridge
+            shizukuBridge = shizukuBridge,
+            settings = settings
         )
-        PrivilegeManager.init(this, rootShell, shizukuBridge)
 
         appProfileStore = AppProfileStore(this)
         gameSessionStore = GameSessionStore(this)
@@ -98,13 +107,9 @@ class VexelApplication : Application() {
             onForegroundChanged = { packageName, isTransient ->
                 val transition = stateMachine.onForegroundPackageChanged(packageName, isTransient)
                 if (transition?.to == GameSessionState.ACTIVE && transition.packageName != null) {
-                    telemetryCoordinator.setGameInForeground(true)
-                    gameSessionTracker.maybeStartSession(transition.packageName, settings.getActivePreset())
+                    handleGameSessionActive(transition.packageName)
                 } else if (transition?.to == GameSessionState.RESTORING) {
-                    telemetryCoordinator.setGameInForeground(false)
-                    gameSessionTracker.endCurrentSession()
-                    tweakEngine.restoreDefaults()
-                    stateMachine.restoreComplete()
+                    handleGameSessionRestoring()
                 }
             }
         )
@@ -114,6 +119,7 @@ class VexelApplication : Application() {
             store = gameSessionStore,
             nativeEngine = nativeEngine,
             privilegeManager = privilegeManager,
+            shizukuBridge = shizukuBridge,
             fpsCollector = { pkg, lastCursorNs ->
                 collectSurfaceFlingerLatency(pkg, lastCursorNs)
             }
@@ -142,6 +148,49 @@ class VexelApplication : Application() {
             foregroundDetector.start()
         }
         installedAppsRepository.loadApps()
+    }
+
+    private fun handleGameSessionActive(packageName: String) {
+        telemetryCoordinator.setGameInForeground(true)
+        val fallbackPreset = settings.getActivePreset()
+        gameSessionTracker.maybeStartSession(packageName, fallbackPreset)
+
+        if (!settings.isAutoTweakGameEnabled()) {
+            return
+        }
+        appScope.launch {
+            try {
+                val profile = appProfileStore.loadProfiles()[packageName]
+                val shouldApply = profile?.autoTweak ?: true
+                if (!shouldApply) {
+                    return@launch
+                }
+                val targetPreset = profile?.preset?.let { TweakPreset.fromString(it) } ?: fallbackPreset
+                val result = tweakEngine.applyPreset(targetPreset)
+                Log.i(TAG, "Auto-tweak untuk $packageName selesai: $result")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Auto-tweak gagal untuk $packageName", e)
+            }
+        }
+    }
+
+    private fun handleGameSessionRestoring() {
+        telemetryCoordinator.setGameInForeground(false)
+        gameSessionTracker.endCurrentSession()
+        appScope.launch {
+            try {
+                val result = tweakEngine.restoreDefaults()
+                Log.i(TAG, "Restore baseline selesai: $result")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Restore baseline gagal", e)
+            } finally {
+                stateMachine.restoreComplete()
+            }
+        }
     }
 
     private fun collectSurfaceFlingerLatency(pkg: String, lastCursorNs: Long) = try {
@@ -173,9 +222,13 @@ class VexelApplication : Application() {
         gameSessionTracker.release()
         telemetryCoordinator.shutdown()
         shizukuBridge.release()
+        privilegeManager.release()
         installedAppsRepository.release()
         tweakEngine.release()
+        appScope.cancel()
     }
+
+    fun isSettingsReady(): Boolean = ::settings.isInitialized
 
     companion object {
         private const val TAG = "VexelApplication"

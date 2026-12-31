@@ -9,6 +9,50 @@
     <string name="nav_tweaks">Tweak</string>
     <string name="nav_system_info">Sistem</string>
     <string name="nav_settings">Setelan</string>
+    <string name="nav_monitor">Monitor</string>
+    <string name="nav_utilitas">Utilitas</string>
+    <string name="nav_pengaturan">Pengaturan</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_title">Pilih Mode Kerja</string>
+    <string name="onboarding_subtitle">Pilih satu backend. Mode bisa diubah lagi di Pengaturan.</string>
+    <string name="mode_basic_desc">Membaca data yang diizinkan sistem tanpa su atau Shizuku.</string>
+    <string name="mode_shizuku_desc">Pakai Shizuku saat terhubung. Tanpa su.</string>
+    <string name="mode_root_desc">Pakai su langsung (KernelSU, Magisk, APatch). Perlu izin root.</string>
+    <string name="risk_title">Persetujuan Risiko Root</string>
+    <string name="risk_body">Root memberi akses penuh ke sistem. Kesalahan dapat merusak perangkat, menghapus data, atau membuat perangkat tidak bisa boot. Gunakan hanya jika Anda memahami risikonya.</string>
+    <string name="risk_accept">Saya menerima risikonya</string>
+    <string name="risk_continue">Lanjutkan</string>
+    <string name="risk_cancel">Batal</string>
+    <string name="risk_probe_failed">Root belum terakses atau tulis gagal. Mode tetap tidak berubah.</string>
+    <string name="mode_root_locked">Root belum diizinkan. Aktifkan izin di layar root device, lalu coba lagi.</string>
+    <string name="mode_shizuku_needs_permission">Izin Shizuku dibutuhkan untuk mode ini.</string>
+    <string name="mode_saved">Mode kerja disimpan.</string>
+
+    <!-- Monitor -->
+    <string name="swap_control">SWAP Control</string>
+    <string name="governor_params">Governor Params</string>
+    <string name="swapfile">Swapfile</string>
+    <string name="zram">ZRAM</string>
+    <string name="vm_parameters">VM Parameters</string>
+    <string name="enabled_swap">Enabled Swap</string>
+    <string name="zram_stats">ZRAM stats</string>
+    <string name="swap_io">SWAP IO</string>
+    <string name="memory_info">Memory Info</string>
+    <string name="processes">Proses</string>
+    <string name="per_core">Per Core</string>
+    <string name="telemetry">Telemetry</string>
+    <string name="about_vexel">Tentang Vexel</string>
+    <string name="privilege_mode">Mode Kerja</string>
+    <string name="theme">Tema</string>
+    <string name="read_write">Baca-Tulis</string>
+    <string name="read_only">Baca-Saja</string>
+    <string name="na">N/A</string>
+    <string name="segera_hadir">Segera hadir</string>
+    <string name="loading">Memuat…</string>
+    <string name="error">Error</string>
+    <string name="no_data">Data tidak tersedia</string>
+    <string name="refresh">Perbarui</string>
 
     <!-- Shortcuts -->
     <string name="dashboard">Beranda</string>

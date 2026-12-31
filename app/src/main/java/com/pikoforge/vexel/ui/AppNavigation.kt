@@ -1,124 +1,257 @@
 package com.pikoforge.vexel.ui
 
-import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.Gamepad
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.stringResource
-import androidx.navigation.NavGraph.Companion.findStartDestination
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.rememberNavController
-import com.pikoforge.vexel.R
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.pikoforge.vexel.VexelApplication
-import com.pikoforge.vexel.ui.screen.DashboardScreen
-import com.pikoforge.vexel.ui.screen.GamesScreen
-import com.pikoforge.vexel.ui.screen.SettingsScreen
-import com.pikoforge.vexel.ui.screen.SystemInfoScreen
+import com.pikoforge.vexel.ui.components.VexelToastPill
+import com.pikoforge.vexel.ui.screen.MonitorScreen
+import com.pikoforge.vexel.ui.screen.OnboardingScreen
+import com.pikoforge.vexel.ui.screen.PengaturanScreen
 import com.pikoforge.vexel.ui.screen.TweaksScreen
+import com.pikoforge.vexel.ui.screen.UtilitasScreen
+import com.pikoforge.vexel.ui.theme.BorderStrokeWidth
+import com.pikoforge.vexel.ui.theme.LocalVexelPalette
+import com.pikoforge.vexel.ui.theme.MinTouchTarget
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 sealed class VexelDestination(
     val route: String,
-    @StringRes val labelRes: Int,
+    val label: String,
     val icon: ImageVector
 ) {
-    object Dashboard : VexelDestination("dashboard", R.string.nav_dashboard, Icons.Filled.Dashboard)
-    object Games : VexelDestination("games", R.string.nav_game, Icons.Filled.Gamepad)
-    object Tweaks : VexelDestination("tweaks", R.string.nav_tweaks, Icons.Filled.Tune)
-    object SystemInfo : VexelDestination("system_info", R.string.nav_system_info, Icons.Filled.Info)
-    object Settings : VexelDestination("settings", R.string.nav_settings, Icons.Filled.Settings)
+    data object Monitor : VexelDestination("monitor", "Monitor", Icons.Rounded.Speed)
+    data object Tweak : VexelDestination("tweak", "Tweaks", Icons.Rounded.Tune)
+    data object Utilitas : VexelDestination("utilitas", "Utilitas", Icons.Rounded.GridView)
+    data object Pengaturan : VexelDestination("pengaturan", "Pengaturan", Icons.Rounded.Settings)
 
     companion object {
-        val tabs: List<VexelDestination> = listOf(Dashboard, Games, Tweaks, SystemInfo, Settings)
+        val all: List<VexelDestination> = listOf(Monitor, Tweak, Utilitas, Pengaturan)
     }
 }
+
+val LocalVexelToast = compositionLocalOf<(String) -> Unit> { {} }
 
 @Composable
 fun AppNavigation() {
     val app = VexelApplication.instance
-    val navController = rememberNavController()
-    val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route
+    val onboarded by app.settings.onboardingCompleteFlow.collectAsState()
 
-    Scaffold(
-        bottomBar = {
-            NavigationBar {
-                VexelDestination.tabs.forEach { dest ->
-                    val label = stringResource(dest.labelRes)
-                    NavigationBarItem(
-                        selected = currentRoute == dest.route,
-                        onClick = {
-                            navController.navigate(dest.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
-                                }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { Icon(imageVector = dest.icon, contentDescription = label) },
-                        label = { Text(text = label) }
+    if (!onboarded) {
+        OnboardingScreen { mode, accepted ->
+            app.settings.setPrivilegeMode(mode)
+            if (accepted) app.settings.setRootRiskAccepted(true)
+            app.settings.setOnboardingComplete(true)
+            app.privilegeManager.refresh()
+        }
+        return
+    }
+
+    val destinations = VexelDestination.all
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { destinations.size })
+    val scope = rememberCoroutineScope()
+
+    var toastMessage by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(toastMessage) {
+        if (toastMessage != null) {
+            delay(2600L)
+            toastMessage = null
+        }
+    }
+
+    CompositionLocalProvider(
+        LocalVexelToast provides { msg -> toastMessage = msg }
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+                beyondViewportPageCount = 1
+            ) { page ->
+                when (destinations[page]) {
+                    VexelDestination.Monitor -> MonitorScreen(
+                        telemetryCoordinator = app.telemetryCoordinator,
+                        privilegeManager = app.privilegeManager,
+                        rootShell = app.rootShell
+                    )
+                    VexelDestination.Tweak -> TweaksScreen(
+                        tweakEngine = app.tweakEngine,
+                        privilegeManager = app.privilegeManager
+                    )
+                    VexelDestination.Utilitas -> UtilitasScreen(
+                        gameSessionTracker = app.gameSessionTracker,
+                        gameSessionStore = app.gameSessionStore
+                    )
+                    VexelDestination.Pengaturan -> PengaturanScreen(
+                        settings = app.settings,
+                        privilegeManager = app.privilegeManager
                     )
                 }
             }
+
+            // Floating toast pill above bottom pill bar
+            AnimatedVisibility(
+                visible = toastMessage != null,
+                enter = fadeIn(tween(180)) + slideInVertically { it / 2 },
+                exit = fadeOut(tween(180)) + slideOutVertically { it / 2 },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 84.dp)
+            ) {
+                VexelToastPill(message = toastMessage.orEmpty())
+            }
+
+            // Floating bottom pill navigation bar
+            FloatingPillNavigation(
+                destinations = destinations,
+                currentPage = pagerState.currentPage,
+                onSelectPage = { index ->
+                    scope.launch {
+                        pagerState.animateScrollToPage(index)
+                    }
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
+            )
         }
-    ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = VexelDestination.Dashboard.route,
+    }
+}
+
+@Composable
+private fun FloatingPillNavigation(
+    destinations: List<VexelDestination>,
+    currentPage: Int,
+    onSelectPage: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalVexelPalette.current
+    val pillShape = RoundedCornerShape(percent = 50)
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = pillShape,
+        color = palette.cardSurface.copy(alpha = 0.96f),
+        border = BorderStroke(BorderStrokeWidth, palette.borderSubtle),
+        shadowElevation = 8.dp
+    ) {
+        Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
+                .fillMaxWidth()
+                .padding(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            composable(VexelDestination.Dashboard.route) {
-                DashboardScreen(
-                    shizukuBridge = app.shizukuBridge,
-                    privilegeManager = app.privilegeManager,
-                    tweakEngine = app.tweakEngine,
-                    gameSessionStore = app.gameSessionStore,
-                    telemetryCoordinator = app.telemetryCoordinator,
-                    onRequestShizukuPermission = {
-                        app.shizukuBridge.requestPermission()
+            destinations.forEachIndexed { index, destination ->
+                val selected = currentPage == index
+                val containerColor by animateColorAsState(
+                    targetValue = if (selected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        Color.Transparent
+                    },
+                    animationSpec = tween(durationMillis = 220),
+                    label = "pill_bg_$index"
+                )
+                val contentColor by animateColorAsState(
+                    targetValue = if (selected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    animationSpec = tween(durationMillis = 220),
+                    label = "pill_fg_$index"
+                )
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = MinTouchTarget)
+                        .clip(pillShape)
+                        .background(containerColor)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { onSelectPage(index) }
+                        )
+                        .padding(vertical = 7.dp, horizontal = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Icon(
+                            imageVector = destination.icon,
+                            contentDescription = destination.label,
+                            modifier = Modifier.size(22.dp),
+                            tint = contentColor
+                        )
+                        Text(
+                            text = destination.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = contentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                )
-            }
-            composable(VexelDestination.Games.route) {
-                GamesScreen(
-                    repository = app.installedAppsRepository,
-                    profileStore = app.appProfileStore,
-                    privilegeManager = app.privilegeManager,
-                    onPermissionRequired = {
-                        app.shizukuBridge.requestPermission()
-                    }
-                )
-            }
-            composable(VexelDestination.Tweaks.route) {
-                TweaksScreen(
-                    nativeEngine = app.nativeEngine,
-                    tweakEngine = app.tweakEngine,
-                    privilegeManager = app.privilegeManager
-                )
-            }
-            composable(VexelDestination.SystemInfo.route) {
-                SystemInfoScreen(nativeEngine = app.nativeEngine)
-            }
-            composable(VexelDestination.Settings.route) {
-                SettingsScreen()
+                }
             }
         }
     }

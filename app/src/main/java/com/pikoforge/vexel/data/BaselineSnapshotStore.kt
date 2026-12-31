@@ -41,11 +41,10 @@ class BaselineSnapshotStore(private val snapshotFile: File) {
         }
     }
 
-    /** Simpan snapshot baseline sebelum modifikasi pertama. */
+    /** Simpan snapshot baseline secara atomik sebelum modifikasi pertama. */
     fun saveSnapshot(snapshot: BaselineSnapshot) {
         try {
-            snapshotFile.parentFile?.mkdirs()
-            snapshotFile.writeText(json.encodeToString(snapshot))
+            writeFileAtomically(snapshotFile, json.encodeToString(snapshot))
         } catch (e: Exception) {
             System.err.println("BaselineSnapshotStore.saveSnapshot failed: ${e.message}")
         }

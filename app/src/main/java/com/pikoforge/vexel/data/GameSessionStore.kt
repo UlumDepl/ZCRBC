@@ -63,12 +63,11 @@ class GameSessionStore(private val sessionsFile: File) {
         }
     }
 
-    /** Simpan satu sesi, batasi maksimal 20 entri terbaru. */
+    /** Simpan satu sesi secara atomik, batasi maksimal 20 entri terbaru. */
     fun saveSession(session: GameSessionSummary) {
         val updated = (listOf(session) + loadSessions()).take(MAX_SESSIONS)
         try {
-            sessionsFile.parentFile?.mkdirs()
-            sessionsFile.writeText(json.encodeToString(updated))
+            writeFileAtomically(sessionsFile, json.encodeToString(updated))
         } catch (e: Exception) {
             System.err.println("GameSessionStore.saveSession failed: ${e.message}")
         }

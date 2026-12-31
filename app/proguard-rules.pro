@@ -1,5 +1,4 @@
--verbose
--optimizationpasses 5
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 
 -dontwarn org.conscrypt.**
 -dontwarn kotlinx.serialization.**
@@ -53,12 +52,16 @@
 -keep class com.pikoforge.vexel.service.VexelRootService { *; }
 -keep class com.pikoforge.vexel.service.VexelAccessibilityService { *; }
 
-# Keep all @Serializable data models used by kotlinx-serialization-json.
+# Keep all @Serializable data models, Companions, and generated serializers.
 -keep class com.pikoforge.vexel.data.GameSessionSummary { *; }
 -keep class com.pikoforge.vexel.data.SessionDelta { *; }
 -keep class com.pikoforge.vexel.data.AppProfile { *; }
 -keep class com.pikoforge.vexel.data.BaselineSnapshot { *; }
 -keep class com.pikoforge.vexel.data.OverrideStatus { *; }
+-keep class com.pikoforge.vexel.data.**$Companion { *; }
+-keepclassmembers class com.pikoforge.vexel.data.** {
+    public static ** Companion;
+}
 -keepclassmembers class com.pikoforge.vexel.data.GameSessionSummary {
     <init>(...);
 }

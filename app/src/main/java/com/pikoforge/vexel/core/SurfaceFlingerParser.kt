@@ -66,7 +66,7 @@ class FixedFrameHistogram {
     /** Persentil FPS dari histogram. */
     fun percentileFps(rank: Double): Double {
         if (totalFrames == 0L) return 0.0
-        val target = (totalFrames * rank).toLong().coerceAtLeast(1L)
+        val target = ((totalFrames * rank).toLong() + 1L).coerceIn(1L, totalFrames)
         var cumulative = 0L
 
         for (i in 0 until FINE_BUCKET_COUNT) {

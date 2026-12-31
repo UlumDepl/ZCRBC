@@ -6,17 +6,29 @@ package com.pikoforge.vexel.core
  */
 object NodeValidator {
 
-    // Allowed sysfs/proc prefixes (must match cpp/sysfs_io.hpp exactly).
+    // Allowed sysfs/proc prefixes (must match app/src/main/cpp/utils/file_fd.hpp exactly).
     private val ALLOWED_PREFIXES = listOf(
         "/sys/devices/system/cpu/",
         "/sys/class/thermal/",
-        "/sys/class/kgsl/",
+        "/sys/class/kgsl/kgsl-3d0/",
         "/sys/class/devfreq/",
         "/sys/block/",
+        "/sys/kernel/ged/hal/",
+        "/proc/gpufreqv2/",
+        "/proc/gpufreq/",
+        "/sys/class/misc/mali0/device/",
+        "/sys/kernel/gpu/",
+        "/sys/class/power_supply/battery/",
+        "/proc/swaps",
+        "/proc/sys/vm/",
+        "/sys/block/zram0/",
+        "/sys/block/zram0",
         "/proc/meminfo",
         "/proc/version",
         "/proc/cpuinfo",
         "/proc/loadavg",
+        "/proc/stat",
+        "/proc/diskstats",
     )
 
     // Value characters allowed: alphanumeric, dot, underscore, hyphen.
@@ -30,7 +42,12 @@ object NodeValidator {
         if (path.isBlank()) return false
         if (path.contains("..")) return false
         if (path.contains('\u0000')) return false
-        return ALLOWED_PREFIXES.any { path.startsWith(it) }
+        return ALLOWED_PREFIXES.any { path.startsWith(it) } || isPlatformGpuUtilPath(path)
+    }
+
+    private fun isPlatformGpuUtilPath(path: String): Boolean {
+        if (!path.startsWith("/sys/devices/platform/")) return false
+        return path.endsWith(".mali/utilization") || path.endsWith(".gpu/utilization")
     }
 
     /**

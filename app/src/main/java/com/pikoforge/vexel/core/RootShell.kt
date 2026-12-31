@@ -26,8 +26,49 @@ class RootShell(private val verbose: Boolean = false) {
     }
 
     /**
-     * Read a sysfs/proc node value. Returns empty string on failure.
-     */
+ * Verifikasi Root sungguhan: uid=0 dari `id` plus tulis-baca uji di
+ * /data/local/tmp. Dipakai hanya mode Root; tidak ada fallback Shizuku.
+ */
+fun probeRoot(): RootProbe {
+    val granted = try {
+        Shell.isAppGrantedRoot() == true
+    } catch (e: Exception) {
+        Log.w(TAG, "Root check failed", e)
+        false
+    }
+    if (!granted) {
+        return RootProbe(false, "", false, "Akses root belum diizinkan")
+    }
+    val uidLine = runShell("id")
+    if (!uidLine.contains("uid=0")) {
+        return RootProbe(false, uidLine, false, "Shell bukan UID 0")
+    }
+    val probePath = "/data/local/tmp/vexel_rw_probe"
+    val token = System.currentTimeMillis().toString()
+    val written = runShell("printf '%s' '$token' > '$probePath' && cat '$probePath'")
+    val writable = written == token
+    runShell("rm -f '$probePath'")
+    return RootProbe(
+        granted = true,
+        uidLine = uidLine,
+        writable = writable,
+        detail = if (writable) "uid=0 dan baca-tulis terverifikasi" else "Proses baca-tulis gagal"
+    )
+}
+
+private fun runShell(command: String): String = try {
+    val out = mutableListOf<String>()
+    val err = mutableListOf<String>()
+    val result = Shell.cmd(command).to(out, err).exec()
+    if (result.isSuccess) out.joinToString("\n").trim() else err.joinToString(" ").trim()
+} catch (e: Exception) {
+    Log.w(TAG, "Shell command failed: $command", e)
+    ""
+}
+
+/**
+ * Read a sysfs/proc node value. Returns empty string on failure.
+ */
     fun readNode(path: String): String {
         if (!NodeValidator.isPathValid(path)) {
             return ""
@@ -44,6 +85,41 @@ class RootShell(private val verbose: Boolean = false) {
         } catch (e: Exception) {
             Log.w(TAG, "readNode failed for $path", e)
             ""
+        }
+    }
+
+    /**
+     * Baca banyak node dalam satu proses shell. Hanya memakai path yang lolos
+     * NodeValidator; hasil berpasangan path + isi. Kosong jika root tidak ada.
+     */
+    fun readNodes(paths: List<String>): Map<String, String> {
+        if (!isRootAvailable()) return emptyMap()
+        val valid = paths.filter { NodeValidator.isPathValid(it) }
+        if (valid.isEmpty()) return emptyMap()
+        val script = valid.joinToString("\n") { path ->
+            "printf '%s\\n' '$path'; cat '$path'"
+        }
+        return try {
+            val out = mutableListOf<String>()
+            val err = mutableListOf<String>()
+            val result = Shell.cmd(script).to(out, err).exec()
+            if (!result.isSuccess) return emptyMap()
+            val lines = out.joinToString("\n").trim().lines()
+            val resultMap = linkedMapOf<String, String>()
+            var index = 0
+            while (index < lines.size) {
+                val path = lines[index].trim()
+                if (path in valid && index + 1 < lines.size) {
+                    resultMap[path] = lines[index + 1].trim()
+                    index += 2
+                } else {
+                    index++
+                }
+            }
+            resultMap
+        } catch (e: Exception) {
+            Log.w(TAG, "readNodes failed", e)
+            emptyMap()
         }
     }
 

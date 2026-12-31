@@ -21,7 +21,7 @@ sealed class TweakPreset(val name: String, val label: String) {
             }
         }
 
-        val all: List<TweakPreset> = listOf(Balanced, Performance, BatterySaver)
+        val all: List<TweakPreset> by lazy { listOf(Balanced, Performance, BatterySaver) }
     }
 }
 

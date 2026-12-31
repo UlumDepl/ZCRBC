@@ -29,6 +29,9 @@ struct ThermalInfo {
 // Baca seluruh thermal_zone* mentah.
 std::vector<ThermalZoneInfo> ReadAllThermalZones(utils::PersistentFdPool& fd_pool);
 
+// Agregasikan daftar thermal_zone* mentah tanpa scan ulang sysfs.
+std::vector<ThermalInfo> AggregateThermalZones(const std::vector<ThermalZoneInfo>& zones);
+
 // Pemetaan agregat thermal_zone*/type berdasarkan tipe.
 std::vector<ThermalInfo> DiscoverThermalZones(utils::PersistentFdPool& fd_pool);
 

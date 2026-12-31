@@ -20,6 +20,25 @@ vexel::utils::PersistentFdPool& FdPool() {
     return *g_fd_pool;
 }
 
+// Sanitasi string ke byte UTF-8 aman untuk NewStringUTF tanpa abort CheckJNI.
+std::string SanitizeForJniUtf8(const std::string& input) {
+    std::string out;
+    out.reserve(input.size());
+    for (unsigned char c : input) {
+        if (c == '\n' || c == '\r' || c == '\t' || (c >= 0x20 && c <= 0x7E)) {
+            out.push_back(static_cast<char>(c));
+        } else {
+            out.push_back('?');
+        }
+    }
+    return out;
+}
+
+jstring SafeNewStringUTF(JNIEnv* env, const std::string& raw) {
+    std::string safe = SanitizeForJniUtf8(raw);
+    return env->NewStringUTF(safe.c_str());
+}
+
 std::string JoinInts(const std::vector<int>& values) {
     std::string out;
     for (size_t i = 0; i < values.size(); ++i) {
@@ -175,16 +194,14 @@ Java_com_pikoforge_vexel_core_NativeEngine_nativeGetDeviceSnapshot(
         JNIEnv* env, jobject /* thiz */) {
     auto& pool = FdPool();
     auto telemetry = vexel::core::ProbeFastTelemetry(pool);
-    std::string serialized = SerializeDeviceSnapshot(telemetry);
-    return env->NewStringUTF(serialized.c_str());
+    return SafeNewStringUTF(env, SerializeDeviceSnapshot(telemetry));
 }
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_pikoforge_vexel_core_NativeEngine_nativeGetCpuClusters(
         JNIEnv* env, jobject /* thiz */) {
     auto clusters = vexel::core::DiscoverCpuClusters();
-    std::string out = SerializeClusters(clusters);
-    return env->NewStringUTF(out.c_str());
+    return SafeNewStringUTF(env, SerializeClusters(clusters));
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -192,16 +209,14 @@ Java_com_pikoforge_vexel_core_NativeEngine_nativeGetThermalZones(
         JNIEnv* env, jobject /* thiz */) {
     auto& pool = FdPool();
     auto zones = vexel::core::ReadAllThermalZones(pool);
-    std::string out = SerializeRawThermalZones(zones);
-    return env->NewStringUTF(out.c_str());
+    return SafeNewStringUTF(env, SerializeRawThermalZones(zones));
 }
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_pikoforge_vexel_core_NativeEngine_nativeGetIoSchedulers(
         JNIEnv* env, jobject /* thiz */) {
     auto schedulers = vexel::core::DiscoverIoSchedulers();
-    std::string out = SerializeIoSchedulers(schedulers);
-    return env->NewStringUTF(out.c_str());
+    return SafeNewStringUTF(env, SerializeIoSchedulers(schedulers));
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -215,7 +230,7 @@ Java_com_pikoforge_vexel_core_NativeEngine_nativeReadNode(
     if (path_cstr != nullptr) {
         env->ReleaseStringUTFChars(path, path_cstr);
     }
-    return env->NewStringUTF(value.c_str());
+    return SafeNewStringUTF(env, value);
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -223,8 +238,7 @@ Java_com_pikoforge_vexel_core_NativeEngine_nativeSampleFastTelemetry(
         JNIEnv* env, jobject /* thiz */) {
     auto& pool = FdPool();
     auto telemetry = vexel::core::ProbeFastTelemetry(pool);
-    std::string serialized = SerializeFastTelemetry(telemetry);
-    return env->NewStringUTF(serialized.c_str());
+    return SafeNewStringUTF(env, SerializeFastTelemetry(telemetry));
 }
 
 extern "C" JNIEXPORT void JNICALL

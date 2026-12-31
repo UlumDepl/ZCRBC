@@ -112,10 +112,12 @@ class SurfaceFlingerAndSessionTest {
     @Test
     fun validatorFollowsAllowedPrefixesAndRejectsTraversal() {
         assertTrue(NodeValidator.isPathValid("/proc/loadavg"))
+        assertTrue(NodeValidator.isPathValid("/proc/stat"))
         assertTrue(NodeValidator.isPathValid("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"))
+        assertTrue(NodeValidator.isPathValid("/sys/devices/platform/13000000.mali/utilization"))
+        assertFalse(NodeValidator.isPathValid("/sys/devices/platform/evil/secret"))
         assertFalse(NodeValidator.isPathValid("/proc/../etc/passwd"))
         assertFalse(NodeValidator.isPathValid("/sys/class/thermal/../../etc/shadow"))
-        assertFalse(NodeValidator.isPathValid("/proc/stat"))
     }
 
     @Test

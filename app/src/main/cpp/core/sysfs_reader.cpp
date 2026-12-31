@@ -508,6 +508,7 @@ bool ReadDevfreqGpu(const std::string& devfreq_dev,
 }
 
 GpuProbeResult ProbeGpu(utils::PersistentFdPool& fd_pool) {
+    (void)fd_pool;
     GpuProbeResult result;
 
     // 1. Adreno KGSL.
@@ -517,8 +518,6 @@ GpuProbeResult ProbeGpu(utils::PersistentFdPool& fd_pool) {
         result.source = "kgsl";
         result.busy_percent = ReadKgslBusyPercent("kgsl-3d0", result.util_status);
         result.clock_mhz = ReadKgslClockMhz("kgsl-3d0", result.freq_status);
-        fd_pool.openOrGet("/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage");
-        fd_pool.openOrGet("/sys/class/kgsl/kgsl-3d0/clock_mhz");
         return result;
     }
 
@@ -529,8 +528,6 @@ GpuProbeResult ProbeGpu(utils::PersistentFdPool& fd_pool) {
         result.source = "ged_hal";
         result.busy_percent = ReadGedHalUtilization(result.util_status);
         result.clock_mhz = ReadGedHalCurrentFreq(result.freq_status);
-        fd_pool.openOrGet("/sys/kernel/ged/hal/gpu_utilization");
-        fd_pool.openOrGet("/sys/kernel/ged/hal/current_freq");
         return result;
     }
 
@@ -542,8 +539,6 @@ GpuProbeResult ProbeGpu(utils::PersistentFdPool& fd_pool) {
         result.source = "exynos_gpu";
         result.busy_percent = ReadExynosGpuBusy(result.util_status);
         result.clock_mhz = ReadExynosGpuClock(result.freq_status);
-        fd_pool.openOrGet("/sys/kernel/gpu/gpu_busy");
-        fd_pool.openOrGet("/sys/kernel/gpu/gpu_clock");
         return result;
     }
 
@@ -553,7 +548,6 @@ GpuProbeResult ProbeGpu(utils::PersistentFdPool& fd_pool) {
         result.device = "mali0";
         result.source = "mali0";
         result.busy_percent = ReadMali0Utilization(result.util_status);
-        fd_pool.openOrGet("/sys/class/misc/mali0/device/utilization");
         auto entries = ListDir("/sys/class/devfreq/");
         for (const auto& name : entries) {
             if (name.find("mali") != std::string::npos ||
@@ -599,8 +593,6 @@ GpuProbeResult ProbeGpu(utils::PersistentFdPool& fd_pool) {
             result.clock_mhz = cm;
             result.util_status = us;
             result.freq_status = fs;
-            fd_pool.openOrGet("/sys/class/devfreq/" + name + "/cur_freq");
-            fd_pool.openOrGet("/sys/class/devfreq/" + name + "/load");
             return result;
         }
     }
@@ -698,7 +690,7 @@ FastTelemetry ProbeFastTelemetry(utils::PersistentFdPool& fd_pool) {
 
     t.battery = ReadBatteryInfo();
     t.thermal_raw_zones = ReadAllThermalZones(fd_pool);
-    t.thermal_zones = DiscoverThermalZones(fd_pool);
+    t.thermal_zones = AggregateThermalZones(t.thermal_raw_zones);
     t.thermal_status = t.thermal_zones.empty()
         ? utils::ReadStatus::NOT_FOUND
         : utils::ReadStatus::OK;

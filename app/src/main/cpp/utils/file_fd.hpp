@@ -63,7 +63,6 @@ inline bool IsAllowedPath(const std::string& path) {
         "/proc/gpufreq/",
         "/sys/class/misc/mali0/device/",
         "/sys/kernel/gpu/",
-        "/sys/devices/platform/",
         "/sys/class/power_supply/battery/",
         "/proc/meminfo",
         "/proc/version",

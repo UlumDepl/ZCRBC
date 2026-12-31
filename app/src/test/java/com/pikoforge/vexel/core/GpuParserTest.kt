@@ -2,6 +2,7 @@ package com.pikoforge.vexel.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -169,26 +170,31 @@ class GpuParserTest {
     fun kgslBusyPercentageAndRatioParseCorrectly() {
         val (pctDirect, stDirect) = GpuNodeParser.parseKgslBusyPercent("67.5\n")
         assertEquals(ReadStatus.OK, stDirect)
-        assertEquals(67.5, pctDirect!!, 0.001)
+        assertNotNull(pctDirect)
+        assertEquals(67.5, pctDirect ?: Double.NaN, 0.001)
 
         val (pctRatio, stRatio) = GpuNodeParser.parseRatioPercent("250 1000")
         assertEquals(ReadStatus.OK, stRatio)
-        assertEquals(25.0, pctRatio!!, 0.001)
+        assertNotNull(pctRatio)
+        assertEquals(25.0, pctRatio ?: Double.NaN, 0.001)
     }
 
     @Test
     fun kgslGpuClockNormalizesHzKhzAndMhz() {
         val (fromHz, stHz) = GpuNodeParser.parseKgslClockMhz("600000000")
         assertEquals(ReadStatus.OK, stHz)
-        assertEquals(600.0, fromHz!!, 0.001)
+        assertNotNull(fromHz)
+        assertEquals(600.0, fromHz ?: Double.NaN, 0.001)
 
         val (fromKhz, stKhz) = GpuNodeParser.parseKgslClockMhz("600000")
         assertEquals(ReadStatus.OK, stKhz)
-        assertEquals(600.0, fromKhz!!, 0.001)
+        assertNotNull(fromKhz)
+        assertEquals(600.0, fromKhz ?: Double.NaN, 0.001)
 
         val (fromMhz, stMhz) = GpuNodeParser.parseKgslClockMhz("540")
         assertEquals(ReadStatus.OK, stMhz)
-        assertEquals(540.0, fromMhz!!, 0.001)
+        assertNotNull(fromMhz)
+        assertEquals(540.0, fromMhz ?: Double.NaN, 0.001)
     }
 
     @Test
@@ -197,18 +203,21 @@ class GpuParserTest {
             "[0] freq = 845000, volt = 71250"
         )
         assertEquals(ReadStatus.OK, mtkStatus)
-        assertEquals(845.0, mtkFreq!!, 0.001)
+        assertNotNull(mtkFreq)
+        assertEquals(845.0, mtkFreq ?: Double.NaN, 0.001)
 
         val (gedUtil, gedStatus) = GpuNodeParser.parseGedHalUtilization("30 70")
         assertEquals(ReadStatus.OK, gedStatus)
-        assertEquals(30.0, gedUtil!!, 0.001)
+        assertNotNull(gedUtil)
+        assertEquals(30.0, gedUtil ?: Double.NaN, 0.001)
     }
 
     @Test
     fun devfreqLoadParsesAtFormatAndRejectsGarbage() {
         val (load, status) = GpuNodeParser.parseDevfreqLoad("42@800000000")
         assertEquals(ReadStatus.OK, status)
-        assertEquals(42.0, load!!, 0.001)
+        assertNotNull(load)
+        assertEquals(42.0, load ?: Double.NaN, 0.001)
 
         val (bad, badStatus) = GpuNodeParser.parseDevfreqLoad("not_a_number")
         assertEquals(null, bad)
