@@ -9,13 +9,16 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Single source of truth untuk SharedPreferences("vexel_settings").
- * Tanpa ketergantungan androidx.preference agar selaras dengan backup_rules.xml.
+ * Terpisah dari cacheDir agar pembersihan cache tidak pernah menghapus preferensi,
+ * flag onboarding hak akses, daftar game optimasi, maupun pengaturan log debug.
  */
 class SettingsStore(context: Context) {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     enum class ThemeMode { SYSTEM, LIGHT, DARK }
+    enum class LanguageMode(val tag: String) { SYSTEM(""), ID("in"), EN("en") }
+    enum class CpuCardDisplayMode { CORE_BARS, WAVEFORM_FREQ }
 
     private val _themeModeFlow = MutableStateFlow(getThemeMode())
     val themeModeFlow: StateFlow<ThemeMode> = _themeModeFlow.asStateFlow()
@@ -44,6 +47,54 @@ class SettingsStore(context: Context) {
     private val _onboardingCompleteFlow = MutableStateFlow(isOnboardingComplete())
     val onboardingCompleteFlow: StateFlow<Boolean> = _onboardingCompleteFlow.asStateFlow()
 
+    private val _debugLogEnabledFlow = MutableStateFlow(isDebugLogEnabled())
+    val debugLogEnabledFlow: StateFlow<Boolean> = _debugLogEnabledFlow.asStateFlow()
+
+    private val _optimizedGamesFlow = MutableStateFlow(getOptimizedGamePackages())
+    val optimizedGamesFlow: StateFlow<Set<String>> = _optimizedGamesFlow.asStateFlow()
+
+    private val _languageModeFlow = MutableStateFlow(getLanguageMode())
+    val languageModeFlow: StateFlow<LanguageMode> = _languageModeFlow.asStateFlow()
+
+    private val _cpuCardModeFlow = MutableStateFlow(getCpuCardDisplayMode())
+    val cpuCardModeFlow: StateFlow<CpuCardDisplayMode> = _cpuCardModeFlow.asStateFlow()
+
+    // --- Language ---
+    fun getLanguageMode(): LanguageMode {
+        return when (prefs.getString(KEY_LANGUAGE_MODE, "system")) {
+            "in", "id" -> LanguageMode.ID
+            "en" -> LanguageMode.EN
+            else -> LanguageMode.SYSTEM
+        }
+    }
+
+    fun setLanguageMode(mode: LanguageMode) {
+        val value = when (mode) {
+            LanguageMode.ID -> "id"
+            LanguageMode.EN -> "en"
+            LanguageMode.SYSTEM -> "system"
+        }
+        prefs.edit().putString(KEY_LANGUAGE_MODE, value).apply()
+        _languageModeFlow.value = mode
+    }
+
+    // --- CPU card display mode ---
+    fun getCpuCardDisplayMode(): CpuCardDisplayMode {
+        return when (prefs.getString(KEY_CPU_CARD_MODE, "core_bars")) {
+            "waveform_freq" -> CpuCardDisplayMode.WAVEFORM_FREQ
+            else -> CpuCardDisplayMode.CORE_BARS
+        }
+    }
+
+    fun setCpuCardDisplayMode(mode: CpuCardDisplayMode) {
+        val value = when (mode) {
+            CpuCardDisplayMode.WAVEFORM_FREQ -> "waveform_freq"
+            CpuCardDisplayMode.CORE_BARS -> "core_bars"
+        }
+        prefs.edit().putString(KEY_CPU_CARD_MODE, value).apply()
+        _cpuCardModeFlow.value = mode
+    }
+
     // --- Theme ---
     fun getThemeMode(): ThemeMode {
         return when (prefs.getString(KEY_THEME_MODE, "system")) {
@@ -63,15 +114,18 @@ class SettingsStore(context: Context) {
         _themeModeFlow.value = mode
     }
 
-    // --- Onboarding ---
-    fun isOnboardingComplete(): Boolean = prefs.getBoolean(KEY_ONBOARDING_COMPLETE, false)
+    // --- Permission onboarding (sekali saat install pertama) ---
+    fun isOnboardingComplete(): Boolean =
+        prefs.getBoolean(KEY_ONBOARDING_COMPLETE, false)
+
+    fun hasCompletedPermissionOnboarding(): Boolean = isOnboardingComplete()
 
     fun setOnboardingComplete(complete: Boolean) {
         prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETE, complete).apply()
         _onboardingCompleteFlow.value = complete
     }
 
-    // --- Privilege mode ---
+    // --- Privilege mode (kompatibilitas backend internal) ---
     fun getPrivilegeMode(): PrivilegeMode {
         return when (prefs.getString(KEY_PRIVILEGE_MODE, "basic")) {
             "shizuku" -> PrivilegeMode.SHIZUKU
@@ -92,8 +146,34 @@ class SettingsStore(context: Context) {
         _rootRiskAcceptedFlow.value = accepted
     }
 
+    // --- Debug log ---
+    fun isDebugLogEnabled(): Boolean = prefs.getBoolean(KEY_DEBUG_LOG_ENABLED, false)
+
+    fun setDebugLogEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_DEBUG_LOG_ENABLED, enabled).apply()
+        _debugLogEnabledFlow.value = enabled
+    }
+
+    // --- Optimized game packages ---
+    fun getOptimizedGamePackages(): Set<String> {
+        return prefs.getStringSet(KEY_OPTIMIZED_GAMES, emptySet())?.toSet() ?: emptySet()
+    }
+
+    fun addOptimizedGame(packageName: String) {
+        if (packageName.isBlank()) return
+        val updated = getOptimizedGamePackages() + packageName
+        prefs.edit().putStringSet(KEY_OPTIMIZED_GAMES, updated).apply()
+        _optimizedGamesFlow.value = updated
+    }
+
+    fun removeOptimizedGame(packageName: String) {
+        val updated = getOptimizedGamePackages() - packageName
+        prefs.edit().putStringSet(KEY_OPTIMIZED_GAMES, updated).apply()
+        _optimizedGamesFlow.value = updated
+    }
+
     // --- Polling interval ---
-    fun getPollingInterval(): Int = prefs.getInt(KEY_POLLING_INTERVAL, 2)
+    fun getPollingInterval(): Int = prefs.getInt(KEY_POLLING_INTERVAL, 1)
 
     fun setPollingInterval(seconds: Int) {
         prefs.edit().putInt(KEY_POLLING_INTERVAL, seconds.coerceIn(1, 30)).apply()
@@ -182,5 +262,9 @@ class SettingsStore(context: Context) {
         private const val KEY_ROOT_RISK_ACCEPTED = "root_risk_accepted"
         private const val KEY_ONBOARDING_COMPLETE = "onboarding_complete"
         private const val KEY_MONITORING_ENABLED = "monitoring_enabled"
+        private const val KEY_DEBUG_LOG_ENABLED = "debug_log_enabled"
+        private const val KEY_OPTIMIZED_GAMES = "optimized_game_packages"
+        private const val KEY_LANGUAGE_MODE = "language_mode"
+        private const val KEY_CPU_CARD_MODE = "cpu_card_mode"
     }
 }

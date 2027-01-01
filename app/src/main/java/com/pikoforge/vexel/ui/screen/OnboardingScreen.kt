@@ -53,7 +53,6 @@ import com.pikoforge.vexel.core.PrivilegeMode
 import com.pikoforge.vexel.ui.components.VexelSquircleIcon
 import com.pikoforge.vexel.ui.theme.LocalVexelPalette
 import com.pikoforge.vexel.ui.theme.VexelBrandWordmarkStyle
-import com.pikoforge.vexel.ui.theme.VexelColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -113,7 +112,7 @@ fun OnboardingScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(VexelColors.DarkBackground)
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
@@ -133,7 +132,7 @@ fun OnboardingScreen(
         Text(
             text = "VEXEL",
             style = VexelBrandWordmarkStyle,
-            color = VexelColors.DarkOnSurface
+            color = MaterialTheme.colorScheme.onBackground
         )
 
         Spacer(Modifier.height(8.dp))
@@ -141,7 +140,7 @@ fun OnboardingScreen(
         Text(
             text = titleText,
             style = MaterialTheme.typography.titleMedium,
-            color = VexelColors.DarkPrimaryText
+            color = palette.primaryText
         )
 
         Spacer(Modifier.height(32.dp))
@@ -205,17 +204,17 @@ fun OnboardingScreen(
                     Icon(
                         imageVector = Icons.Rounded.ErrorOutline,
                         contentDescription = null,
-                        tint = VexelColors.DarkError,
+                        tint = palette.danger,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
                         text = inlineError.orEmpty(),
                         style = MaterialTheme.typography.bodySmall,
-                        color = VexelColors.DarkOnSurface,
+                        color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f)
                     )
                     TextButton(onClick = { inlineError = null }) {
-                        Text(text = "Tutup", color = VexelColors.DarkPrimaryText)
+                        Text(text = "Tutup", color = palette.primaryText)
                     }
                 }
             }
@@ -275,6 +274,7 @@ private fun OnboardingModeRow(
     enabled: Boolean,
     onClick: () -> Unit
 ) {
+    val palette = LocalVexelPalette.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -289,7 +289,7 @@ private fun OnboardingModeRow(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = VexelColors.DarkOnPrimary,
+                tint = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.size(22.dp)
             )
         }
@@ -306,16 +306,16 @@ private fun OnboardingModeRow(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = VexelColors.DarkOnSurface
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Surface(
                     shape = CircleShape,
-                    color = VexelColors.DarkPrimaryContainer
+                    color = palette.badgeBg
                 ) {
                     Text(
                         text = badge,
                         style = MaterialTheme.typography.labelSmall,
-                        color = VexelColors.DarkOnPrimaryContainer,
+                        color = palette.badgeFg,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                 }
@@ -323,7 +323,7 @@ private fun OnboardingModeRow(
             Text(
                 text = description,
                 style = MaterialTheme.typography.bodySmall,
-                color = VexelColors.DarkOnSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2
             )
         }
@@ -332,13 +332,13 @@ private fun OnboardingModeRow(
             CircularProgressIndicator(
                 modifier = Modifier.size(20.dp),
                 strokeWidth = 2.dp,
-                color = VexelColors.DarkPrimary
+                color = MaterialTheme.colorScheme.primary
             )
         } else {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = null,
-                tint = VexelColors.DarkOnSurfaceVariant,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(22.dp)
             )
         }

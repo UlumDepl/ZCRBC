@@ -4,8 +4,10 @@
 #include <cctype>
 #include <cerrno>
 #include <chrono>
+#include <climits>
 #include <cstdlib>
 #include <dirent.h>
+#include <mutex>
 #include <sstream>
 
 namespace vexel::core {
@@ -240,31 +242,56 @@ std::vector<IoSchedulerInfo> DiscoverIoSchedulers() {
 
 double ReadKgslBusyPercent(const std::string& gpu_dev, utils::ReadStatus& status) {
     status = utils::ReadStatus::IO_ERROR;
-    auto r = utils::ReadNode("/sys/class/kgsl/" + gpu_dev + "/gpu_busy_percentage");
+    // Utama: gpubusy delta (busy2 - busy1) / (total2 - total1) * 100.
+    auto r = utils::ReadNode("/sys/class/kgsl/" + gpu_dev + "/gpubusy");
     if (r.ok && !r.content.empty()) {
+        std::istringstream iss(r.content);
+        int64_t busy = 0;
+        int64_t total = 0;
+        if ((iss >> busy >> total) && total >= 0 && busy >= 0) {
+            static std::mutex s_gpu_mutex;
+            static bool s_primed = false;
+            static int64_t s_prev_busy = 0;
+            static int64_t s_prev_total = 0;
+            static double s_last_pct = 0.0;
+            std::lock_guard<std::mutex> lock(s_gpu_mutex);
+            if (!s_primed || total < s_prev_total || busy < s_prev_busy) {
+                s_prev_busy = busy;
+                s_prev_total = total;
+                s_primed = true;
+                if (total > 0) {
+                    double pct = 100.0 * static_cast<double>(busy) / static_cast<double>(total);
+                    s_last_pct = std::clamp(pct, 0.0, 100.0);
+                    status = utils::ReadStatus::OK;
+                    return s_last_pct;
+                }
+            } else {
+                int64_t d_busy = busy - s_prev_busy;
+                int64_t d_total = total - s_prev_total;
+                s_prev_busy = busy;
+                s_prev_total = total;
+                if (d_total > 0) {
+                    double pct = 100.0 * static_cast<double>(d_busy) / static_cast<double>(d_total);
+                    s_last_pct = std::clamp(pct, 0.0, 100.0);
+                }
+                status = utils::ReadStatus::OK;
+                return s_last_pct;
+            }
+        }
+    }
+
+    // Fallback: gpu_busy_percentage (bersihkan tanda '%' / spasi).
+    r = utils::ReadNode("/sys/class/kgsl/" + gpu_dev + "/gpu_busy_percentage");
+    if (r.ok && !r.content.empty()) {
+        std::string cleaned = r.content;
+        cleaned.erase(std::remove(cleaned.begin(), cleaned.end(), '%'), cleaned.end());
         double v = 0.0;
-        if (ParseDoubleSafe(r.content, v) && v >= 0.0 && v <= 100.0) {
+        if (ParseDoubleSafe(cleaned, v) && v >= 0.0 && v <= 100.0) {
             status = utils::ReadStatus::OK;
             return v;
         }
         status = utils::ReadStatus::IO_ERROR;
     } else {
-        status = r.status;
-    }
-
-    r = utils::ReadNode("/sys/class/kgsl/" + gpu_dev + "/gpubusy");
-    if (r.ok && !r.content.empty()) {
-        std::istringstream iss(r.content);
-        int64_t busy = 0;
-        int64_t total = 0;
-        if ((iss >> busy >> total) && total > 0) {
-            status = utils::ReadStatus::OK;
-            return 100.0 * static_cast<double>(busy) / static_cast<double>(total);
-        }
-        status = utils::ReadStatus::IO_ERROR;
-        return 0.0;
-    }
-    if (status == utils::ReadStatus::IO_ERROR) {
         status = r.status;
     }
     return 0.0;
@@ -655,14 +682,16 @@ BatteryInfo ReadBatteryInfo() {
         bat.status = st.content;
     }
 
-    if (bat.voltage_uv != 0 && bat.current_ua != 0) {
-        // uV * uA = pW (1e-12 W); bagi 1e9 untuk satuan mW (1e-3 W).
-        __int128 product = static_cast<__int128>(bat.voltage_uv) *
-                           static_cast<__int128>(bat.current_ua);
-        if (product < 0) {
-            product = -product;
-        }
-        bat.power_mw = static_cast<int64_t>(product / 1000000000LL);
+    if (bat.voltage_uv != 0 && bat.current_ua != 0 &&
+        bat.current_ua != INT64_MIN && bat.current_ua != INT32_MIN) {
+        // Normalisasi voltase (uV vs mV) dan arus (uA vs mA).
+        double vol_v = (std::abs(bat.voltage_uv) > 100000LL)
+            ? (static_cast<double>(bat.voltage_uv) / 1000000.0)
+            : (static_cast<double>(bat.voltage_uv) / 1000.0);
+        double abs_cur = std::abs(static_cast<double>(bat.current_ua));
+        double cur_a = (abs_cur >= 20000.0) ? (abs_cur / 1000000.0) : (abs_cur / 1000.0);
+        double power_w = std::abs(vol_v * cur_a);
+        bat.power_mw = static_cast<int64_t>(power_w * 1000.0);
     }
 
     return bat;

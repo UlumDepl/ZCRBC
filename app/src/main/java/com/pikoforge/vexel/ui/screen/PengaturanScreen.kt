@@ -1,7 +1,14 @@
 package com.pikoforge.vexel.ui.screen
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,19 +25,28 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -38,365 +54,375 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.pikoforge.vexel.BuildConfig
 import com.pikoforge.vexel.R
-import com.pikoforge.vexel.VexelApplication
-import com.pikoforge.vexel.core.PrivilegeManager
-import com.pikoforge.vexel.core.PrivilegeMode
+import com.pikoforge.vexel.core.logging.CrashLogManager
 import com.pikoforge.vexel.data.SettingsStore
 import com.pikoforge.vexel.ui.LocalVexelToast
+import com.pikoforge.vexel.ui.components.VexelBlurredDialog
 import com.pikoforge.vexel.ui.components.VexelCard
-import com.pikoforge.vexel.ui.components.VexelLoadingDialog
+import com.pikoforge.vexel.ui.components.VexelSquircleIcon
 import com.pikoforge.vexel.ui.components.vexelBackdropBlur
 import com.pikoforge.vexel.ui.theme.LocalVexelPalette
+import com.pikoforge.vexel.ui.theme.monoTabular
+import com.pikoforge.vexel.ui.theme.tabular
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
 
+/**
+ * Halaman Pengaturan final (tanpa toggle tema & tanpa tombol Hak Akses):
+ * 1. Bersihkan Cache (aman, tidak menyentuh preferensi, daftar game, profiles/game/, atau log crash)
+ * 2. Bahasa (Sistem / Indonesia / English)
+ * 3. Log Debug dan Laporan Crash (Lihat / Salin / Ekspor .txt / Hapus)
+ * 4. Tentang Pengembang
+ */
 @Composable
 fun PengaturanScreen(
     settings: SettingsStore,
-    privilegeManager: PrivilegeManager
+    crashLogManager: CrashLogManager,
+    onLanguageSelected: (SettingsStore.LanguageMode) -> Unit
 ) {
-    val app = VexelApplication.instance
+    val context = LocalContext.current
     val palette = LocalVexelPalette.current
     val showToast = LocalVexelToast.current
     val scope = rememberCoroutineScope()
 
-    val mode by privilegeManager.modeFlow.collectAsState()
-    val canWrite by privilegeManager.canWriteFlow.collectAsState()
-    val status by privilegeManager.statusFlow.collectAsState()
-    val theme by settings.themeModeFlow.collectAsState()
-    val autoTweak by settings.autoTweakGameFlow.collectAsState()
-    val monitoring by settings.monitoringEnabledFlow.collectAsState()
+    val debugLogEnabled by settings.debugLogEnabledFlow.collectAsState()
+    val currentLanguage by settings.languageModeFlow.collectAsState()
 
-    var showRootDialog by remember { mutableStateOf(false) }
-    var probing by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val probeFailedText = stringResource(R.string.risk_probe_failed)
+    var cacheBytes by remember { mutableLongStateOf(0L) }
+    var logCount by remember { mutableStateOf(0) }
+    var logBytes by remember { mutableLongStateOf(0L) }
+    var logPreviewText by remember { mutableStateOf<String?>(null) }
+    var showConfirmClearCache by remember { mutableStateOf(false) }
+    var showConfirmClearLogs by remember { mutableStateOf(false) }
+
+    val cacheClearedMsg = stringResource(R.string.cache_cleared_toast)
+    val logCopiedMsg = stringResource(R.string.log_copied_toast)
+    val logClearedMsg = stringResource(R.string.log_cleared_toast)
+
+    fun refreshSizes() {
+        scope.launch {
+            try {
+                val stats = withContext(Dispatchers.IO) {
+                    val cBytes = dirSize(context.cacheDir) + dirSize(context.codeCacheDir)
+                    val lFiles = crashLogManager.listLogFiles()
+                    Triple(cBytes, lFiles.size, crashLogManager.totalLogBytes())
+                }
+                cacheBytes = stats.first
+                logCount = stats.second
+                logBytes = stats.third
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep last size
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) { refreshSizes() }
+
+    val blurActive = logPreviewText != null || showConfirmClearCache || showConfirmClearLogs
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .vexelBackdropBlur(showRootDialog || probing)
+            .vexelBackdropBlur(blurActive)
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = "Pengaturan",
+            text = stringResource(R.string.nav_pengaturan),
             style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground
         )
 
-        // Mode Kerja
-        Text(
-            text = "Backend Hak Akses",
-            style = MaterialTheme.typography.labelLarge,
-            color = palette.primaryText
-        )
+        // 1. Bersihkan Cache
         VexelCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("Mode Aktif", style = MaterialTheme.typography.titleMedium)
-                Surface(shape = CircleShape, color = palette.badgeBg) {
-                    Text(
-                        text = "${privilegeManager.modeName()} · ${if (canWrite) "Baca-Tulis" else "Baca-Saja"}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.badgeFg,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                VexelSquircleIcon(size = 40.dp, cornerRadius = 12.dp, gradient = false) {
+                    Icon(Icons.Rounded.CleaningServices, contentDescription = null, tint = palette.accentStorage, modifier = Modifier.size(20.dp))
                 }
-            }
-            Text(
-                text = status,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp, bottom = 10.dp)
-            )
-            HorizontalDivider(color = palette.borderSubtle)
-            SettingsRadioRow(
-                title = "Dasar",
-                description = "Membaca data yang diizinkan sistem tanpa su atau Shizuku.",
-                selected = mode == PrivilegeMode.BASIC,
-                onClick = {
-                    settings.setPrivilegeMode(PrivilegeMode.BASIC)
-                    privilegeManager.refresh()
-                    showToast("Mode Dasar aktif")
-                }
-            )
-            HorizontalDivider(color = palette.borderSubtle)
-            SettingsRadioRow(
-                title = "Shizuku",
-                description = "Hanya binder Shizuku, tanpa su.",
-                selected = mode == PrivilegeMode.SHIZUKU,
-                onClick = {
-                    settings.setPrivilegeMode(PrivilegeMode.SHIZUKU)
-                    privilegeManager.refresh()
-                    app.shizukuBridge.requestPermission()
-                    showToast("Mode Shizuku dipilih")
-                }
-            )
-            HorizontalDivider(color = palette.borderSubtle)
-            SettingsRadioRow(
-                title = "Root",
-                description = "Su langsung, verifikasi uid=0 dan izin tulis.",
-                selected = mode == PrivilegeMode.ROOT,
-                onClick = {
-                    error = null
-                    showRootDialog = true
-                }
-            )
-        }
-
-        // Tampilan
-        Text(
-            text = "Tampilan",
-            style = MaterialTheme.typography.labelLarge,
-            color = palette.primaryText
-        )
-        VexelCard(modifier = Modifier.fillMaxWidth()) {
-            SettingsRadioRow(
-                title = "Tema Gelap",
-                description = null,
-                selected = theme == SettingsStore.ThemeMode.DARK,
-                onClick = { settings.setThemeMode(SettingsStore.ThemeMode.DARK) }
-            )
-            HorizontalDivider(color = palette.borderSubtle)
-            SettingsRadioRow(
-                title = "Tema Terang",
-                description = null,
-                selected = theme == SettingsStore.ThemeMode.LIGHT,
-                onClick = { settings.setThemeMode(SettingsStore.ThemeMode.LIGHT) }
-            )
-            HorizontalDivider(color = palette.borderSubtle)
-            SettingsRadioRow(
-                title = "Ikuti Sistem",
-                description = null,
-                selected = theme == SettingsStore.ThemeMode.SYSTEM,
-                onClick = { settings.setThemeMode(SettingsStore.ThemeMode.SYSTEM) }
-            )
-        }
-
-        // Deteksi Game
-        Text(
-            text = "Pemantauan & Otomatisasi",
-            style = MaterialTheme.typography.labelLarge,
-            color = palette.primaryText
-        )
-        VexelCard(modifier = Modifier.fillMaxWidth()) {
-            SettingsSwitchRow(
-                title = "Auto-tweak game aktif",
-                description = "Terapkan profil preset otomatis saat game terdeteksi foreground.",
-                checked = autoTweak,
-                onCheckedChange = { settings.setAutoTweakGameEnabled(it) }
-            )
-            HorizontalDivider(color = palette.borderSubtle)
-            SettingsSwitchRow(
-                title = "Deteksi foreground",
-                description = "Pantau perpindahan aplikasi game secara adaptif.",
-                checked = monitoring,
-                onCheckedChange = { enabled ->
-                    settings.setMonitoringEnabled(enabled)
-                    if (enabled) app.foregroundDetector.start()
-                    else app.foregroundDetector.stop()
-                }
-            )
-        }
-
-        // Snapshot & Info
-        VexelCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable {
-                        settings.clearSnapshot()
-                        app.baselineStore.clearSnapshot()
-                        showToast("Snapshot tweak dihapus")
-                    }
-                    .padding(horizontal = 4.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = null,
-                    tint = palette.danger,
-                    modifier = Modifier.size(22.dp)
-                )
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Hapus Snapshot Tweak", style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.clear_cache_title), style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = "Bersihkan baseline tersimpan untuk perangkat ini.",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "${stringResource(R.string.cache_size_label)}: ${formatBytes(cacheBytes)}",
+                        style = MaterialTheme.typography.bodySmall.tabular(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
-            HorizontalDivider(color = palette.borderSubtle)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .padding(horizontal = 4.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            Spacer(Modifier.height(8.dp))
+            Text(stringResource(R.string.clear_cache_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(10.dp))
+            Button(
+                onClick = { showConfirmClearCache = true },
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Info,
-                    contentDescription = null,
-                    tint = palette.primaryText,
-                    modifier = Modifier.size(22.dp)
-                )
+                Text(stringResource(R.string.clear_cache_title))
+            }
+        }
+
+        // 2. Bahasa / Language (3-segment single row)
+        VexelCard(modifier = Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                VexelSquircleIcon(size = 40.dp, cornerRadius = 12.dp, gradient = false) {
+                    Icon(Icons.Rounded.Language, contentDescription = null, tint = palette.primaryText, modifier = Modifier.size(20.dp))
+                }
+                Text(stringResource(R.string.language_title), style = MaterialTheme.typography.titleMedium)
+            }
+            Spacer(Modifier.height(10.dp))
+            Surface(shape = CircleShape, color = palette.tileSurface, modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val items = listOf(
+                        SettingsStore.LanguageMode.SYSTEM to stringResource(R.string.lang_system),
+                        SettingsStore.LanguageMode.ID to stringResource(R.string.lang_id),
+                        SettingsStore.LanguageMode.EN to stringResource(R.string.lang_en)
+                    )
+                    items.forEach { (mode, label) ->
+                        val selected = currentLanguage == mode
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 40.dp)
+                                .clip(CircleShape)
+                                .background(if (selected) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent)
+                                .clickable {
+                                    if (!selected) onLanguageSelected(mode)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Log Debug dan Laporan Crash
+        VexelCard(modifier = Modifier.fillMaxWidth()) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                VexelSquircleIcon(size = 40.dp, cornerRadius = 12.dp, gradient = false) {
+                    Icon(Icons.Rounded.BugReport, contentDescription = null, tint = palette.primaryText, modifier = Modifier.size(20.dp))
+                }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Vexel oleh PikoForge", style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.debug_log_title), style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = "Versi ${BuildConfig.VERSION_NAME}",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = if (logCount > 0) "$logCount · ${formatBytes(logBytes)}" else stringResource(R.string.no_logs_saved),
+                        style = MaterialTheme.typography.bodySmall.tabular(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = palette.borderSubtle)
+            Spacer(Modifier.height(8.dp))
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(stringResource(R.string.enable_debug_log), style = MaterialTheme.typography.bodyMedium)
+                Switch(
+                    checked = debugLogEnabled,
+                    onCheckedChange = { settings.setDebugLogEnabled(it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                        uncheckedTrackColor = palette.track
+                    )
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            val text = withContext(Dispatchers.IO) { crashLogManager.readCombinedLogs() }
+                            if (text.isNotBlank()) logPreviewText = text
+                        }
+                    },
+                    enabled = logCount > 0,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.size(4.dp))
+                    Text(stringResource(R.string.view_log), maxLines = 1, softWrap = false)
+                }
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            val text = withContext(Dispatchers.IO) { crashLogManager.readCombinedLogs() }
+                            if (text.isNotBlank()) {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("Vexel Log", text))
+                                showToast(logCopiedMsg)
+                            }
+                        }
+                    },
+                    enabled = logCount > 0,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.size(4.dp))
+                    Text(stringResource(R.string.copy_log), maxLines = 1, softWrap = false)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            try {
+                                val file = withContext(Dispatchers.IO) { crashLogManager.createExportFile() } ?: return@launch
+                                val uri = crashLogManager.createShareUri(file)
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(sendIntent, "Vexel Log"))
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                showToast("Error")
+                            }
+                        }
+                    },
+                    enabled = logCount > 0,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.size(4.dp))
+                    Text(stringResource(R.string.export_log), maxLines = 1, softWrap = false)
+                }
+                OutlinedButton(
+                    onClick = { showConfirmClearLogs = true },
+                    enabled = logCount > 0,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = palette.danger, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.size(4.dp))
+                    Text(stringResource(R.string.delete_log), maxLines = 1, softWrap = false)
+                }
+            }
+        }
+
+        // 4. Tentang Pengembang
+        VexelCard(modifier = Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Image(painter = painterResource(R.drawable.ic_vexel_logo_transparent), contentDescription = "Vexel", modifier = Modifier.size(52.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.developed_by), style = MaterialTheme.typography.bodyMedium, color = palette.primaryText)
+                    Text(
+                        text = "${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE}",
+                        style = MaterialTheme.typography.labelSmall.tabular(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
         }
 
-        Spacer(
-            modifier = Modifier
-                .navigationBarsPadding()
-                .height(92.dp)
-        )
+        Spacer(modifier = Modifier.navigationBarsPadding().height(108.dp))
     }
 
-    RootRiskDialog(
-        visible = showRootDialog,
-        probing = probing,
-        error = error,
-        onDismiss = {
-            if (!probing) {
-                showRootDialog = false
-                error = null
-            }
-        },
-        onConfirm = {
-            if (probing) return@RootRiskDialog
-            probing = true
-            error = null
-            scope.launch {
-                try {
-                    val probe = withContext(Dispatchers.IO) {
-                        app.rootShell.probeRoot()
+    if (showConfirmClearCache) {
+        VexelBlurredDialog(
+            onDismissRequest = { showConfirmClearCache = false },
+            title = stringResource(R.string.clear_cache_title),
+            confirmText = stringResource(R.string.action_clear),
+            dismissText = stringResource(R.string.cancel),
+            onDismissButton = { showConfirmClearCache = false },
+            onConfirm = {
+                showConfirmClearCache = false
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        clearDirContents(context.cacheDir)
+                        clearDirContents(context.codeCacheDir)
                     }
-                    if (probe.granted && probe.writable) {
-                        settings.setRootRiskAccepted(true)
-                        settings.setPrivilegeMode(PrivilegeMode.ROOT)
-                        privilegeManager.refresh()
-                        showRootDialog = false
-                        showToast("Mode Root terverifikasi")
-                    } else {
-                        error = probeFailedText
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    error = "$probeFailedText ${e.message.orEmpty()}".trim()
-                } finally {
-                    probing = false
+                    refreshSizes()
+                    showToast(cacheClearedMsg)
                 }
             }
+        ) {
+            Text(stringResource(R.string.clear_cache_desc), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-    )
-
-    if (probing && !showRootDialog) {
-        VexelLoadingDialog("Memproses...")
     }
-}
 
-@Composable
-private fun SettingsRadioRow(
-    title: String,
-    description: String?,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            if (description != null) {
+    if (showConfirmClearLogs) {
+        VexelBlurredDialog(
+            onDismissRequest = { showConfirmClearLogs = false },
+            title = stringResource(R.string.delete_log),
+            confirmText = stringResource(R.string.action_clear),
+            dismissText = stringResource(R.string.cancel),
+            onDismissButton = { showConfirmClearLogs = false },
+            onConfirm = {
+                showConfirmClearLogs = false
+                scope.launch {
+                    withContext(Dispatchers.IO) { crashLogManager.clearLogs() }
+                    refreshSizes()
+                    showToast(logClearedMsg)
+                }
+            }
+        ) {
+            Text(stringResource(R.string.delete_log_confirm), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+
+    val preview = logPreviewText
+    if (preview != null) {
+        VexelBlurredDialog(
+            onDismissRequest = { logPreviewText = null },
+            title = stringResource(R.string.view_log),
+            confirmText = stringResource(R.string.action_close),
+            onConfirm = { logPreviewText = null }
+        ) {
+            Surface(shape = RoundedCornerShape(12.dp), color = palette.tileSurface, modifier = Modifier.fillMaxWidth().height(260.dp)) {
                 Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = preview,
+                    style = MaterialTheme.typography.labelSmall.monoTabular(),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.verticalScroll(rememberScrollState()).padding(10.dp)
                 )
             }
-        }
-        if (selected) {
-            Icon(
-                imageVector = Icons.Rounded.CheckCircle,
-                contentDescription = "Aktif",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp)
-            )
         }
     }
 }
 
-@Composable
-private fun SettingsSwitchRow(
-    title: String,
-    description: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    val palette = LocalVexelPalette.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .padding(horizontal = 4.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                checkedTrackColor = MaterialTheme.colorScheme.primary,
-                uncheckedTrackColor = palette.track
-            )
-        )
-    }
+private fun dirSize(dir: File?): Long {
+    if (dir == null || !dir.exists()) return 0L
+    var total = 0L
+    dir.listFiles()?.forEach { child -> total += if (child.isDirectory) dirSize(child) else child.length() }
+    return total
+}
+
+private fun clearDirContents(dir: File?) {
+    if (dir == null || !dir.exists()) return
+    dir.listFiles()?.forEach { child -> runCatching { child.deleteRecursively() } }
+}
+
+private fun formatBytes(bytes: Long): String = when {
+    bytes >= 1_000_000L -> String.format(Locale.US, "%.2f MB", bytes / 1_000_000.0)
+    bytes >= 1_000L -> String.format(Locale.US, "%.1f KB", bytes / 1_000.0)
+    else -> "$bytes B"
 }

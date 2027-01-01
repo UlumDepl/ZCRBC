@@ -7,8 +7,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +47,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -567,5 +570,404 @@ fun VexelSquircleIcon(
         contentAlignment = Alignment.Center
     ) {
         content()
+    }
+}
+
+/**
+ * Tombol aksi bulat 48x48 dp simetris untuk header Monitor.
+ * Mendukung ketuk tunggal maupun tekan lama (untuk reset tema FOLLOW_SYSTEM).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun VexelCircularIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    contentDescription: String? = null,
+    content: @Composable () -> Unit
+) {
+    val palette = LocalVexelPalette.current
+    Surface(
+        modifier = modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .combinedClickable(
+                role = Role.Button,
+                onClickLabel = contentDescription,
+                onClick = onClick,
+                onLongClick = onLongClick
+            ),
+        shape = CircleShape,
+        color = palette.cardSurface,
+        border = BorderStroke(BorderStrokeWidth, palette.borderSubtle)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            content()
+        }
+    }
+}
+
+/**
+ * Grafik live radar waveform berbasis ring buffer sampel aktual (40..60 titik).
+ * Interpolasi halus cubic bezier, titik indikator depan aktif, sapuan gradien ekor,
+ * terkunci pada rentang [minValue, maxValue], atau garis datar netral saat dibatasi OS.
+ */
+@Composable
+fun VexelRadarWaveform(
+    samples: List<Float>,
+    accentColor: Color,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    minValue: Float = 0f,
+    maxValue: Float = 100f,
+    strokeWidth: Dp = 2.dp,
+    reduceMotion: Boolean = false
+) {
+    val palette = LocalVexelPalette.current
+    val gridColor = palette.borderSubtle.copy(alpha = 0.65f)
+    val inactiveColor = palette.track
+    val fillTop = accentColor.copy(alpha = 0.28f)
+    val fillBottom = accentColor.copy(alpha = 0.02f)
+    val haloColor = accentColor.copy(alpha = 0.26f)
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return@Canvas
+        val linePx = strokeWidth.toPx()
+
+        // Horizontal reference grid lines (25%, 50%, 75%)
+        val gridStroke = 0.8.dp.toPx()
+        listOf(0.25f, 0.5f, 0.75f).forEach { frac ->
+            val gy = h * frac
+            drawLine(
+                color = gridColor,
+                start = Offset(0f, gy),
+                end = Offset(w, gy),
+                strokeWidth = gridStroke
+            )
+        }
+
+        if (!active || samples.isEmpty()) {
+            // Honest neutral inactive flat line when OS blocks telemetry
+            val baseY = h - linePx * 2f
+            drawLine(
+                color = inactiveColor,
+                start = Offset(0f, baseY),
+                end = Offset(w, baseY),
+                strokeWidth = linePx,
+                cap = StrokeCap.Round
+            )
+            return@Canvas
+        }
+
+        val range = (maxValue - minValue).coerceAtLeast(1e-3f)
+        val count = samples.size
+        val points = samples.mapIndexed { idx, raw ->
+            val clamped = ((raw - minValue) / range).coerceIn(0f, 1f)
+            val x = if (count == 1) w else (idx.toFloat() / (count - 1).toFloat()) * w
+            val y = h - clamped * (h - linePx * 3f) - linePx * 1.5f
+            Offset(x, y)
+        }
+
+        val linePath = Path()
+        val areaPath = Path()
+        linePath.moveTo(points.first().x, points.first().y)
+        areaPath.moveTo(points.first().x, h)
+        areaPath.lineTo(points.first().x, points.first().y)
+
+        if (points.size >= 2) {
+            for (i in 1 until points.size) {
+                val prev = points[i - 1]
+                val curr = points[i]
+                if (reduceMotion) {
+                    linePath.lineTo(curr.x, curr.y)
+                    areaPath.lineTo(curr.x, curr.y)
+                } else {
+                    val midX = (prev.x + curr.x) / 2f
+                    linePath.cubicTo(midX, prev.y, midX, curr.y, curr.x, curr.y)
+                    areaPath.cubicTo(midX, prev.y, midX, curr.y, curr.x, curr.y)
+                }
+            }
+        }
+        areaPath.lineTo(points.last().x, h)
+        areaPath.close()
+
+        drawPath(
+            path = areaPath,
+            brush = Brush.verticalGradient(colors = listOf(fillTop, fillBottom))
+        )
+        drawPath(
+            path = linePath,
+            color = accentColor,
+            style = Stroke(width = linePx, cap = StrokeCap.Round)
+        )
+
+        // Active leading radar dot
+        val head = points.last()
+        drawCircle(
+            color = haloColor,
+            radius = linePx * 3.2f,
+            center = head
+        )
+        drawCircle(
+            color = accentColor,
+            radius = linePx * 1.7f,
+            center = head
+        )
+    }
+}
+
+/**
+ * 3-ring konsentris untuk Memori: luar = RAM, tengah = ZRAM, dalam = Swap.
+ * Menggunakan StrokeCap.Round dan track redup senada.
+ */
+@Composable
+fun VexelConcentricMemoryRings(
+    ramRatio: Float,
+    zramRatio: Float,
+    swapRatio: Float,
+    ramColor: Color,
+    zramColor: Color,
+    swapColor: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 88.dp,
+    strokeWidth: Dp = 6.dp,
+    gap: Dp = 4.dp
+) {
+    val animRam by animateFloatAsState(
+        targetValue = ramRatio.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        label = "mem_ring_ram"
+    )
+    val animZram by animateFloatAsState(
+        targetValue = zramRatio.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        label = "mem_ring_zram"
+    )
+    val animSwap by animateFloatAsState(
+        targetValue = swapRatio.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        label = "mem_ring_swap"
+    )
+
+    val ramTrack = ramColor.copy(alpha = 0.20f)
+    val zramTrack = zramColor.copy(alpha = 0.20f)
+    val swapTrack = swapColor.copy(alpha = 0.20f)
+
+    Canvas(modifier = modifier.size(size)) {
+        val sw = strokeWidth.toPx()
+        val gp = gap.toPx()
+        val rings = listOf(
+            Triple(0f, animRam, ramColor to ramTrack),
+            Triple(1f, animZram, zramColor to zramTrack),
+            Triple(2f, animSwap, swapColor to swapTrack)
+        )
+        rings.forEach { (idx, progress, colors) ->
+            val inset = sw / 2f + idx * (sw + gp)
+            val diameter = (this.size.minDimension - inset * 2f).coerceAtLeast(4f)
+            val tl = Offset(inset, inset)
+            val sz = Size(diameter, diameter)
+            drawArc(
+                color = colors.second,
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = tl,
+                size = sz,
+                style = Stroke(width = sw, cap = StrokeCap.Round)
+            )
+            if (progress > 0.002f) {
+                drawArc(
+                    color = colors.first,
+                    startAngle = -90f,
+                    sweepAngle = progress * 360f,
+                    useCenter = false,
+                    topLeft = tl,
+                    size = sz,
+                    style = Stroke(width = sw, cap = StrokeCap.Round)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * KeyValueRow universal anti teks terjepit 1 huruf per baris:
+ * Nilai pendek memakai Row (42% label / 12.dp / 58% nilai rata kanan),
+ * nilai panjang atau forceStacked otomatis bertumpuk vertikal Column rata kiri.
+ */
+@Composable
+fun KeyValueRow(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    forceStacked: Boolean = false,
+    monospaced: Boolean = false
+) {
+    val stack = forceStacked || value.length > 26 || value.contains('\n')
+    val valueStyle = if (monospaced) {
+        MaterialTheme.typography.bodySmall.copy(
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+            fontFeatureSettings = "tnum"
+        )
+    } else {
+        MaterialTheme.typography.bodySmall.tabular()
+    }
+    if (stack) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(vertical = 3.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = value,
+                style = valueStyle,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    } else {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                modifier = Modifier.weight(0.42f)
+            )
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = value,
+                style = valueStyle,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(0.58f)
+            )
+        }
+    }
+}
+
+/**
+ * Ikon termometer dinamis berlapis Canvas dengan:
+ * - Tabung kaca outline tebal 2.4.dp dan bohlam bawah
+ * - Kolom cairan animasi halus (20.0 C -> 0.14f sampai 80.0 C -> 0.94f; kosong saat null)
+ * - 5 garis skala horizontal di kanan tabung yang menyala sesuai tinggi cairan
+ * - Transisi warna halus mengikuti tier suhu (Normal / Hangat / Panas / Kritis)
+ */
+@Composable
+fun DynamicThermometerIcon(
+    tempCelsius: Double?,
+    modifier: Modifier = Modifier,
+    size: Dp = 42.dp
+) {
+    val palette = LocalVexelPalette.current
+    val targetColor = when {
+        tempCelsius == null -> MaterialTheme.colorScheme.onSurfaceVariant
+        tempCelsius >= 70.0 -> palette.thermalCritical
+        tempCelsius >= 55.0 -> palette.thermalHot
+        tempCelsius >= 40.0 -> palette.thermalWarm
+        else -> palette.thermalNormal
+    }
+    val targetLevel = if (tempCelsius == null) {
+        0f
+    } else {
+        val norm = ((tempCelsius - 20.0) / 60.0).toFloat().coerceIn(0f, 1f)
+        0.14f + norm * 0.80f
+    }
+
+    val animLevel by animateFloatAsState(
+        targetValue = targetLevel,
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        label = "thermo_level"
+    )
+    val animColor by animateColorAsState(
+        targetValue = targetColor,
+        animationSpec = tween(durationMillis = 360),
+        label = "thermo_color"
+    )
+    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.40f)
+    val outlineColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val strokePx = 2.4.dp.toPx()
+
+        val tubeCenterX = w * 0.36f
+        val tubeW = w * 0.24f
+        val tubeLeft = tubeCenterX - tubeW / 2f
+        val tubeTop = h * 0.10f
+        val bulbRadius = w * 0.22f
+        val bulbCenterY = h - bulbRadius - strokePx
+        val tubeBottom = bulbCenterY - bulbRadius * 0.45f
+        val tubeHeight = (tubeBottom - tubeTop).coerceAtLeast(4f)
+
+        // Outer glass tube outline
+        drawRoundRect(
+            color = outlineColor,
+            topLeft = Offset(tubeLeft, tubeTop),
+            size = Size(tubeW, tubeHeight + bulbRadius * 0.5f),
+            cornerRadius = CornerRadius(tubeW / 2f, tubeW / 2f),
+            style = Stroke(width = strokePx)
+        )
+        // Outer bulb
+        drawCircle(
+            color = outlineColor,
+            radius = bulbRadius,
+            center = Offset(tubeCenterX, bulbCenterY),
+            style = Stroke(width = strokePx)
+        )
+
+        // Inner liquid bulb fill
+        val innerGap = strokePx * 1.15f
+        if (tempCelsius != null) {
+            drawCircle(
+                color = animColor,
+                radius = (bulbRadius - innerGap).coerceAtLeast(2f),
+                center = Offset(tubeCenterX, bulbCenterY)
+            )
+            // Rising liquid column
+            val colW = (tubeW - innerGap * 1.5f).coerceAtLeast(2f)
+            val colLeft = tubeCenterX - colW / 2f
+            val colFullH = (tubeBottom - (tubeTop + innerGap)).coerceAtLeast(2f)
+            val colH = (colFullH * animLevel).coerceAtLeast(2f)
+            val colTop = tubeBottom - colH
+            drawRoundRect(
+                color = animColor,
+                topLeft = Offset(colLeft, colTop),
+                size = Size(colW, colH + bulbRadius * 0.4f),
+                cornerRadius = CornerRadius(colW / 2f, colW / 2f)
+            )
+        }
+
+        // 5 horizontal tick marks to the right of the tube
+        val tickXStart = tubeLeft + tubeW + w * 0.10f
+        val tickXEnd = w * 0.90f
+        val tickStroke = 2.1.dp.toPx()
+        for (i in 0..4) {
+            val frac = i / 4f // 0 bottom .. 1 top
+            val y = tubeBottom - (tubeHeight - innerGap) * (0.14f + frac * 0.78f)
+            val lit = tempCelsius != null && animLevel >= (0.14f + frac * 0.78f) - 0.04f
+            drawLine(
+                color = if (lit) animColor else mutedColor,
+                start = Offset(tickXStart, y),
+                end = Offset(tickXEnd, y),
+                strokeWidth = tickStroke,
+                cap = StrokeCap.Round
+            )
+        }
     }
 }

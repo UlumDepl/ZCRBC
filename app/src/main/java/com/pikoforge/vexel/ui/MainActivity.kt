@@ -4,6 +4,7 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
+import android.content.Context
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
@@ -15,9 +16,14 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.pikoforge.vexel.VexelApplication
+import com.pikoforge.vexel.core.locale.LocaleHelper
 import com.pikoforge.vexel.ui.theme.VexelTheme
 
 class MainActivity : ComponentActivity() {
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleHelper.wrapContext(newBase))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
@@ -56,13 +62,21 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             VexelTheme {
-                AppNavigation()
+                AppNavigation(
+                    onLanguageSelected = { mode ->
+                        val app = application as? VexelApplication
+                        app?.settings?.setLanguageMode(mode)
+                        LocaleHelper.applyAppLocale(this, mode)
+                        recreate()
+                    }
+                )
             }
         }
         lifecycle.addObserver(LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 val app = application as? VexelApplication
                 app?.privilegeManager?.refresh()
+                app?.capabilityRepository?.refresh()
             }
         })
     }

@@ -72,8 +72,18 @@ std::vector<ThermalZoneInfo> ReadAllThermalZones(utils::PersistentFdPool& fd_poo
         auto temp_r = utils::ReadNode(thermal_root + name + "/temp");
         zone.status = temp_r.status;
         if (temp_r.ok) {
-            zone.temp_millic = ParseFirstInt64(temp_r.content);
-            zone.has_temp = true;
+            const int64_t raw = ParseFirstInt64(temp_r.content);
+            // Tolak sentinel invalid kernel seperti 0, +/-274000, serta di luar -40C..125C.
+            const double celsius = (raw >= 1000 || raw <= -1000)
+                ? (static_cast<double>(raw) / 1000.0)
+                : static_cast<double>(raw);
+            if (raw != 0 && raw != 274000 && raw != -274000 &&
+                celsius > -40.0 && celsius < 125.0) {
+                zone.temp_millic = static_cast<int64_t>(celsius * 1000.0);
+                zone.has_temp = true;
+            } else {
+                zone.status = utils::ReadStatus::IO_ERROR;
+            }
         }
 
         zones.push_back(std::move(zone));

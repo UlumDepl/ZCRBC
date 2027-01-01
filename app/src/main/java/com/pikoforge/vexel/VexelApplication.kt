@@ -11,10 +11,17 @@ import com.pikoforge.vexel.core.SurfaceFlingerParser
 import com.pikoforge.vexel.core.TelemetryCoordinator
 import com.pikoforge.vexel.core.TweakEngine
 import com.pikoforge.vexel.core.TweakPreset
+import com.pikoforge.vexel.core.capability.CapabilityRepository
 import com.pikoforge.vexel.core.detector.ForegroundDetector
 import com.pikoforge.vexel.core.detector.GameSessionState
 import com.pikoforge.vexel.core.detector.GameSessionStateMachine
 import com.pikoforge.vexel.core.detector.InstalledAppsRepository
+import com.pikoforge.vexel.core.logging.CrashLogManager
+import com.pikoforge.vexel.core.memory.MemoryTuningController
+import com.pikoforge.vexel.core.power.PowerActionController
+import com.pikoforge.vexel.core.profile.ProfilerConfigStore
+import com.pikoforge.vexel.core.telemetry.NetworkMonitor
+import com.pikoforge.vexel.core.telemetry.TelemetryRepository
 import com.pikoforge.vexel.data.AppProfileStore
 import com.pikoforge.vexel.data.BaselineSnapshotStore
 import com.pikoforge.vexel.data.GameSessionStore
@@ -74,6 +81,27 @@ class VexelApplication : Application() {
     lateinit var tweakEngine: TweakEngine
         private set
 
+    lateinit var capabilityRepository: CapabilityRepository
+        private set
+
+    lateinit var telemetryRepository: TelemetryRepository
+        private set
+
+    lateinit var crashLogManager: CrashLogManager
+        private set
+
+    lateinit var powerActionController: PowerActionController
+        private set
+
+    lateinit var memoryTuningController: MemoryTuningController
+        private set
+
+    lateinit var networkMonitor: NetworkMonitor
+        private set
+
+    lateinit var profilerConfigStore: ProfilerConfigStore
+        private set
+
     override fun onCreate() {
         super.onCreate()
         instance = this
@@ -88,6 +116,31 @@ class VexelApplication : Application() {
             shizukuBridge = shizukuBridge,
             settings = settings
         )
+        capabilityRepository = CapabilityRepository(
+            rootShell = rootShell,
+            shizukuBridge = shizukuBridge
+        )
+        crashLogManager = CrashLogManager(
+            context = this,
+            isDebugEnabledProvider = { settings.isDebugLogEnabled() },
+            capabilitiesProvider = { capabilityRepository.current }
+        )
+        crashLogManager.installGlobalHandler()
+        telemetryRepository = TelemetryRepository(
+            context = this,
+            rootShell = rootShell,
+            capabilityRepository = capabilityRepository
+        )
+        powerActionController = PowerActionController(
+            rootShell = rootShell,
+            capabilityRepository = capabilityRepository
+        )
+        memoryTuningController = MemoryTuningController(
+            rootShell = rootShell,
+            capabilityRepository = capabilityRepository
+        )
+        networkMonitor = NetworkMonitor(this)
+        profilerConfigStore = ProfilerConfigStore(this)
 
         appProfileStore = AppProfileStore(this)
         gameSessionStore = GameSessionStore(this)
@@ -225,6 +278,8 @@ class VexelApplication : Application() {
         privilegeManager.release()
         installedAppsRepository.release()
         tweakEngine.release()
+        networkMonitor.stop()
+        capabilityRepository.release()
         appScope.cancel()
     }
 

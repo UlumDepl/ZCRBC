@@ -25,16 +25,17 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
@@ -48,15 +49,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.pikoforge.vexel.R
 import com.pikoforge.vexel.VexelApplication
+import com.pikoforge.vexel.data.SettingsStore
 import com.pikoforge.vexel.ui.components.VexelToastPill
+import com.pikoforge.vexel.ui.monitor.MonitorViewModel
 import com.pikoforge.vexel.ui.screen.MonitorScreen
 import com.pikoforge.vexel.ui.screen.OnboardingScreen
+import com.pikoforge.vexel.ui.screen.OtomatisasiScreen
 import com.pikoforge.vexel.ui.screen.PengaturanScreen
-import com.pikoforge.vexel.ui.screen.TweaksScreen
 import com.pikoforge.vexel.ui.screen.UtilitasScreen
 import com.pikoforge.vexel.ui.theme.BorderStrokeWidth
 import com.pikoforge.vexel.ui.theme.LocalVexelPalette
@@ -66,39 +77,27 @@ import kotlinx.coroutines.launch
 
 sealed class VexelDestination(
     val route: String,
-    val label: String,
+    val labelRes: Int,
     val icon: ImageVector
 ) {
-    data object Monitor : VexelDestination("monitor", "Monitor", Icons.Rounded.Speed)
-    data object Tweak : VexelDestination("tweak", "Tweaks", Icons.Rounded.Tune)
-    data object Utilitas : VexelDestination("utilitas", "Utilitas", Icons.Rounded.GridView)
-    data object Pengaturan : VexelDestination("pengaturan", "Pengaturan", Icons.Rounded.Settings)
+    data object Monitor : VexelDestination("monitor", R.string.nav_monitor, Icons.Rounded.Speed)
+    data object Utilitas : VexelDestination("utilitas", R.string.nav_utilitas, Icons.Rounded.GridView)
+    data object Otomatisasi : VexelDestination("otomatisasi", R.string.nav_otomatisasi, Icons.Rounded.AutoAwesome)
+    data object Pengaturan : VexelDestination("pengaturan", R.string.nav_pengaturan, Icons.Rounded.Settings)
 
     companion object {
-        val all: List<VexelDestination> = listOf(Monitor, Tweak, Utilitas, Pengaturan)
+        val all: List<VexelDestination> = listOf(Monitor, Utilitas, Otomatisasi, Pengaturan)
     }
 }
 
 val LocalVexelToast = compositionLocalOf<(String) -> Unit> { {} }
 
 @Composable
-fun AppNavigation() {
+fun AppNavigation(
+    onLanguageSelected: (SettingsStore.LanguageMode) -> Unit = {}
+) {
     val app = VexelApplication.instance
     val onboarded by app.settings.onboardingCompleteFlow.collectAsState()
-
-    if (!onboarded) {
-        OnboardingScreen { mode, accepted ->
-            app.settings.setPrivilegeMode(mode)
-            if (accepted) app.settings.setRootRiskAccepted(true)
-            app.settings.setOnboardingComplete(true)
-            app.privilegeManager.refresh()
-        }
-        return
-    }
-
-    val destinations = VexelDestination.all
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { destinations.size })
-    val scope = rememberCoroutineScope()
 
     var toastMessage by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(toastMessage) {
@@ -111,6 +110,53 @@ fun AppNavigation() {
     CompositionLocalProvider(
         LocalVexelToast provides { msg -> toastMessage = msg }
     ) {
+        if (!onboarded) {
+            OnboardingScreen { mode, accepted ->
+                app.settings.setPrivilegeMode(mode)
+                if (accepted) app.settings.setRootRiskAccepted(true)
+                app.settings.setOnboardingComplete(true)
+                app.privilegeManager.refresh()
+                app.capabilityRepository.refresh()
+            }
+            return@CompositionLocalProvider
+        }
+
+        // Single lifecycle-aware ViewModel owner for Monitor polling
+        val monitorViewModel: MonitorViewModel = viewModel(
+            factory = object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    return MonitorViewModel(
+                        telemetryRepository = app.telemetryRepository,
+                        memoryTuningController = app.memoryTuningController,
+                        networkMonitor = app.networkMonitor,
+                        capabilityRepository = app.capabilityRepository
+                    ) as T
+                }
+            }
+        )
+
+        val lifecycleOwner = LocalLifecycleOwner.current
+        DisposableEffect(lifecycleOwner) {
+            val obs = LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_START -> monitorViewModel.startPolling()
+                    Lifecycle.Event.ON_RESUME -> {
+                        monitorViewModel.refreshStorageNow()
+                        monitorViewModel.recheckCapabilities()
+                    }
+                    Lifecycle.Event.ON_STOP -> monitorViewModel.stopPolling()
+                    else -> Unit
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(obs)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+        }
+
+        val destinations = VexelDestination.all
+        val pagerState = rememberPagerState(initialPage = 0, pageCount = { destinations.size })
+        val scope = rememberCoroutineScope()
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -123,26 +169,41 @@ fun AppNavigation() {
             ) { page ->
                 when (destinations[page]) {
                     VexelDestination.Monitor -> MonitorScreen(
-                        telemetryCoordinator = app.telemetryCoordinator,
-                        privilegeManager = app.privilegeManager,
-                        rootShell = app.rootShell
-                    )
-                    VexelDestination.Tweak -> TweaksScreen(
-                        tweakEngine = app.tweakEngine,
-                        privilegeManager = app.privilegeManager
+                        viewModel = monitorViewModel,
+                        memoryTuningController = app.memoryTuningController,
+                        capabilityRepository = app.capabilityRepository,
+                        powerActionController = app.powerActionController,
+                        settings = app.settings
                     )
                     VexelDestination.Utilitas -> UtilitasScreen(
-                        gameSessionTracker = app.gameSessionTracker,
-                        gameSessionStore = app.gameSessionStore
+                        settings = app.settings,
+                        profilerConfigStore = app.profilerConfigStore,
+                        telemetryRepository = app.telemetryRepository
+                    )
+                    VexelDestination.Otomatisasi -> OtomatisasiScreen(
+                        capabilityRepository = app.capabilityRepository
                     )
                     VexelDestination.Pengaturan -> PengaturanScreen(
                         settings = app.settings,
-                        privilegeManager = app.privilegeManager
+                        crashLogManager = app.crashLogManager,
+                        onLanguageSelected = onLanguageSelected
                     )
                 }
             }
 
-            // Floating toast pill above bottom pill bar
+            // Solid/high-alpha floating bottom pill bar (anti-ghosting)
+            FloatingPillNavigation(
+                destinations = destinations,
+                currentPage = pagerState.currentPage,
+                onSelectPage = { index ->
+                    scope.launch { pagerState.animateScrollToPage(index) }
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            )
+
             AnimatedVisibility(
                 visible = toastMessage != null,
                 enter = fadeIn(tween(180)) + slideInVertically { it / 2 },
@@ -154,21 +215,6 @@ fun AppNavigation() {
             ) {
                 VexelToastPill(message = toastMessage.orEmpty())
             }
-
-            // Floating bottom pill navigation bar
-            FloatingPillNavigation(
-                destinations = destinations,
-                currentPage = pagerState.currentPage,
-                onSelectPage = { index ->
-                    scope.launch {
-                        pagerState.animateScrollToPage(index)
-                    }
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
-            )
         }
     }
 }
@@ -186,9 +232,9 @@ private fun FloatingPillNavigation(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = pillShape,
-        color = palette.cardSurface.copy(alpha = 0.96f),
+        color = palette.cardSurface.copy(alpha = 0.98f),
         border = BorderStroke(BorderStrokeWidth, palette.borderSubtle),
-        shadowElevation = 8.dp
+        shadowElevation = 6.dp
     ) {
         Row(
             modifier = Modifier
@@ -200,23 +246,16 @@ private fun FloatingPillNavigation(
             destinations.forEachIndexed { index, destination ->
                 val selected = currentPage == index
                 val containerColor by animateColorAsState(
-                    targetValue = if (selected) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        Color.Transparent
-                    },
+                    targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                     animationSpec = tween(durationMillis = 220),
                     label = "pill_bg_$index"
                 )
                 val contentColor by animateColorAsState(
-                    targetValue = if (selected) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+                    targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                     animationSpec = tween(durationMillis = 220),
                     label = "pill_fg_$index"
                 )
+                val label = stringResource(destination.labelRes)
 
                 Box(
                     modifier = Modifier
@@ -229,7 +268,7 @@ private fun FloatingPillNavigation(
                             indication = null,
                             onClick = { onSelectPage(index) }
                         )
-                        .padding(vertical = 7.dp, horizontal = 4.dp),
+                        .padding(vertical = 7.dp, horizontal = 2.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(
@@ -238,12 +277,12 @@ private fun FloatingPillNavigation(
                     ) {
                         Icon(
                             imageVector = destination.icon,
-                            contentDescription = destination.label,
-                            modifier = Modifier.size(22.dp),
+                            contentDescription = label,
+                            modifier = Modifier.size(23.dp),
                             tint = contentColor
                         )
                         Text(
-                            text = destination.label,
+                            text = label,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             color = contentColor,

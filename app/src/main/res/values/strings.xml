@@ -1,135 +1,116 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">Vexel</string>
-    <string name="brand_name" translatable="false">PikoForge</string>
 
     <!-- Navigation -->
-    <string name="nav_dashboard">Beranda</string>
-    <string name="nav_game">Game</string>
-    <string name="nav_tweaks">Tweak</string>
-    <string name="nav_system_info">Sistem</string>
-    <string name="nav_settings">Setelan</string>
     <string name="nav_monitor">Monitor</string>
-    <string name="nav_utilitas">Utilitas</string>
-    <string name="nav_pengaturan">Pengaturan</string>
-
-    <!-- Onboarding -->
-    <string name="onboarding_title">Pilih Mode Kerja</string>
-    <string name="onboarding_subtitle">Pilih satu backend. Mode bisa diubah lagi di Pengaturan.</string>
-    <string name="mode_basic_desc">Membaca data yang diizinkan sistem tanpa su atau Shizuku.</string>
-    <string name="mode_shizuku_desc">Pakai Shizuku saat terhubung. Tanpa su.</string>
-    <string name="mode_root_desc">Pakai su langsung (KernelSU, Magisk, APatch). Perlu izin root.</string>
-    <string name="risk_title">Persetujuan Risiko Root</string>
-    <string name="risk_body">Root memberi akses penuh ke sistem. Kesalahan dapat merusak perangkat, menghapus data, atau membuat perangkat tidak bisa boot. Gunakan hanya jika Anda memahami risikonya.</string>
-    <string name="risk_accept">Saya menerima risikonya</string>
-    <string name="risk_continue">Lanjutkan</string>
-    <string name="risk_cancel">Batal</string>
-    <string name="risk_probe_failed">Root belum terakses atau tulis gagal. Mode tetap tidak berubah.</string>
-    <string name="mode_root_locked">Root belum diizinkan. Aktifkan izin di layar root device, lalu coba lagi.</string>
-    <string name="mode_shizuku_needs_permission">Izin Shizuku dibutuhkan untuk mode ini.</string>
-    <string name="mode_saved">Mode kerja disimpan.</string>
-
-    <!-- Monitor -->
-    <string name="swap_control">SWAP Control</string>
-    <string name="governor_params">Governor Params</string>
-    <string name="swapfile">Swapfile</string>
-    <string name="zram">ZRAM</string>
-    <string name="vm_parameters">VM Parameters</string>
-    <string name="enabled_swap">Enabled Swap</string>
-    <string name="zram_stats">ZRAM stats</string>
-    <string name="swap_io">SWAP IO</string>
-    <string name="memory_info">Memory Info</string>
-    <string name="processes">Proses</string>
-    <string name="per_core">Per Core</string>
-    <string name="telemetry">Telemetry</string>
-    <string name="about_vexel">Tentang Vexel</string>
-    <string name="privilege_mode">Mode Kerja</string>
-    <string name="theme">Tema</string>
-    <string name="read_write">Baca-Tulis</string>
-    <string name="read_only">Baca-Saja</string>
-    <string name="na">N/A</string>
-    <string name="segera_hadir">Segera hadir</string>
-    <string name="loading">Memuat…</string>
-    <string name="error">Error</string>
-    <string name="no_data">Data tidak tersedia</string>
-    <string name="refresh">Perbarui</string>
+    <string name="nav_utilitas">Utilities</string>
+    <string name="nav_otomatisasi">Automation</string>
+    <string name="nav_pengaturan">Settings</string>
 
     <!-- Shortcuts -->
-    <string name="dashboard">Beranda</string>
-    <string name="tweaks">Tweak</string>
+    <string name="dashboard">Monitor</string>
+    <string name="tweaks">Utilities</string>
 
-    <!-- Dashboard -->
-    <string name="dashboard_title">Dashboard</string>
-    <string name="root_status">Root status</string>
-    <string name="root_available">Root tersedia</string>
-    <string name="root_unavailable">Root tidak tersedia: mode baca-saja</string>
-    <string name="kernel_version">Kernel version</string>
-    <string name="memory">Memori</string>
-    <string name="load_average">Beban sistem</string>
-    <string name="cpu_clusters">Cluster CPU</string>
-    <string name="thermal_zones">Zona thermal</string>
-    <string name="active_preset">Preset aktif</string>
-    <string name="preset_none">Belum ada</string>
+    <!-- Onboarding -->
+    <string name="onboarding_title">Choose Access Mode</string>
+    <string name="mode_basic_desc">Reads data allowed by Android without su or Shizuku.</string>
+    <string name="mode_shizuku_desc">Uses Shizuku when running. No su required.</string>
+    <string name="mode_root_desc">Uses su directly for KernelSU, Magisk, SukiSU, or APatch. Root permission required.</string>
+    <string name="mode_shizuku_needs_permission">Shizuku permission is required for this mode.</string>
+    <string name="risk_probe_failed">Root could not be verified or write probe failed. Mode remains unchanged.</string>
 
-    <!-- Tweaks -->
-    <string name="tweaks_title">Tweaks</string>
-    <string name="preset_balanced">Seimbang</string>
-    <string name="preset_performance">Performa</string>
-    <string name="preset_battery_saver">Hemat Baterai</string>
-    <string name="preset_restore">Pulihkan Default</string>
-    <string name="apply_preset">Terapkan preset</string>
-    <string name="governor">Governor</string>
-    <string name="min_freq">Frekuensi minimum</string>
-    <string name="max_freq">Frekuensi maksimum</string>
-    <string name="io_scheduler">I/O scheduler</string>
-    <string name="apply_changes">Terapkan perubahan</string>
-    <string name="restore_defaults">Pulihkan nilai default</string>
-    <string name="snapshot_saved">Snapshot nilai awal tersimpan</string>
-    <string name="verification_failed">Verifikasi pasca-tulis gagal</string>
-    <string name="verification_ok">Verifikasi pasca-tulis berhasil</string>
+    <!-- Monitor -->
+    <string name="cpu_status_title">CPU Status</string>
+    <string name="cpu_display_options">CPU display options</string>
+    <string name="cpu_bars_per_core">Bars per core</string>
+    <string name="scale_freq_label">Freq Scale</string>
+    <string name="governors_available">Available Governors</string>
+    <string name="tile_battery">Battery</string>
+    <string name="tile_network">Network</string>
+    <string name="tile_thermal">Thermal</string>
+    <string name="tile_display">Display</string>
+    <string name="memory">Memory</string>
+    <string name="tile_storage">Storage</string>
+    <string name="external_storage">External Storage</string>
+    <string name="no_external_storage">No external storage detected.</string>
+    <string name="label_uptime">Uptime</string>
+    <string name="access_status_title">Access Status</string>
+    <string name="power_control">Power Control</string>
+    <string name="power_requires_root">System power actions require Root or Shizuku access.</string>
+    <string name="theme_switch_light">Switch to light theme</string>
+    <string name="theme_switch_dark">Switch to dark theme</string>
+    <string name="theme_follow_system_toast">Theme follows system</string>
 
-    <!-- System Info -->
-    <string name="system_info_title">System Info</string>
-    <string name="device_info">Informasi perangkat</string>
-    <string name="kernel_info">Informasi kernel</string>
-    <string name="cpu_info">Informasi CPU</string>
-    <string name="thermal_info">Informasi thermal</string>
-    <string name="io_info">Informasi I/O</string>
-    <string name="supported">Didukung</string>
-    <string name="unsupported">Tidak didukung</string>
-    <string name="permission_denied">Izin ditolak</string>
-    <string name="io_error">Kesalahan I/O</string>
-    <string name="invalid_value">Nilai tidak valid</string>
-    <string name="copy_report">Salin laporan diagnostik</string>
+    <!-- Monitor Detail Sheets -->
+    <string name="detail_cpu_title">CPU Details</string>
+    <string name="detail_battery_title">Battery Details</string>
+    <string name="detail_network_title">Network Details</string>
+    <string name="detail_thermal_title">Thermal Details</string>
+    <string name="detail_display_title">Display &amp; GPU Details</string>
+    <string name="detail_storage_title">Storage Details</string>
+    <string name="detail_device_title">Device &amp; System Details</string>
+    <string name="memory_tuning_title">Memory &amp; Tuning</string>
+    <string name="kernel_tuning_title">Kernel Tuning</string>
+    <string name="drop_page_cache">Clear Page Cache</string>
+    <string name="drop_page_cache_desc">Releases clean kernel page cache to free RAM temporarily. Safe and does not close apps.</string>
+    <string name="swap_split_notice">Kernel exposes ZRAM and Swap on the same backing counters.</string>
+    <string name="tuning_requires_root">Memory tuning requires Root access.</string>
+
+    <!-- Utilities -->
+    <string name="game_optimization_title">Game Optimization</string>
+    <string name="games_selected_suffix">games selected</string>
+    <string name="empty_games_hint">No games added yet. Tap Add to choose apps.</string>
+    <string name="game_tuning_profile">Game Tuning Profile</string>
+    <string name="label_cpu_governor">CPU Governor</string>
+    <string name="label_io_scheduler">I/O Scheduler</string>
+    <string name="follow_system">Follow System</string>
+    <string name="advanced_tweaks_title">Advanced Tweaks</string>
+    <string name="advanced_tweaks_hint">Additional kernel tweak modules are being prepared.</string>
+    <string name="pick_game_title">Select Game</string>
+    <string name="search_apps_hint">Search apps or packages…</string>
+    <string name="filter_all">All</string>
+    <string name="filter_game">Game</string>
+    <string name="empty_apps_list">No matching apps found.</string>
 
     <!-- Settings -->
-    <string name="settings_title">Pengaturan</string>
-    <string name="theme_mode">Mode tema</string>
-    <string name="theme_system">Sistem</string>
-    <string name="theme_light">Terang</string>
-    <string name="theme_dark">Gelap</string>
-    <string name="polling_interval">Interval polling telemetri</string>
-    <string name="polling_1s">1 detik</string>
-    <string name="polling_2s">2 detik</string>
-    <string name="polling_5s">5 detik</string>
-    <string name="app_version">Versi aplikasi</string>
-    <string name="clear_snapshot">Hapus snapshot tweak</string>
-    <string name="snapshot_cleared">Snapshot dihapus</string>
+    <string name="clear_cache_title">Clear Cache</string>
+    <string name="clear_cache_desc">Deletes temporary app cache files only. Saved settings and profiles stay intact.</string>
+    <string name="cache_size_label">Cache size</string>
+    <string name="cache_cleared_toast">App cache cleared.</string>
+    <string name="language_title">Language</string>
+    <string name="lang_system">System</string>
+    <string name="lang_id">Indonesia</string>
+    <string name="lang_en">English</string>
+    <string name="debug_log_title">Debug Log &amp; Crash Reports</string>
+    <string name="enable_debug_log">Enable debug logging</string>
+    <string name="no_logs_saved">No logs saved</string>
+    <string name="view_log">View</string>
+    <string name="copy_log">Copy</string>
+    <string name="export_log">Export</string>
+    <string name="delete_log">Delete</string>
+    <string name="delete_log_confirm">Delete all saved debug and crash logs?</string>
+    <string name="log_copied_toast">Logs copied to clipboard.</string>
+    <string name="log_cleared_toast">Logs deleted.</string>
+    <string name="developed_by">Developed by PikoForge</string>
 
-    <!-- Status / Result -->
-    <string name="status_success">Berhasil</string>
-    <string name="status_error">Kesalahan</string>
-    <string name="status_loading">Memuat…</string>
-    <string name="status_ready">Siap</string>
-    <string name="status_read_only">Mode baca-saja</string>
+    <!-- Common Actions & Status -->
+    <string name="action_add">Add</string>
+    <string name="action_remove">Remove</string>
+    <string name="action_reload">Reload</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_recheck">Recheck</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_close">Close</string>
+    <string name="action_continue">Continue</string>
+    <string name="cancel">Cancel</string>
+    <string name="label_active">Active</string>
+    <string name="label_selected">Selected</string>
+    <string name="loading">Loading…</string>
+    <string name="no_data">Data unavailable</string>
+    <string name="supported">Supported</string>
+    <string name="unsupported">Not supported</string>
 
-    <!-- Actions -->
-    <string name="confirm">Konfirmasi</string>
-    <string name="cancel">Batal</string>
-    <string name="ok">OK</string>
-    <string name="apply">Terapkan</string>
-
-    <!-- Root-only warning -->
-    <string name="root_required_tweak">Tweaks memerlukan akses root. Root tidak tersedia saat ini.</string>
-    <string name="accessibility_service_description">Layanan aksesibilitas untuk deteksi aplikasi foreground tanpa polling berulang.</string>
+    <!-- System Service -->
+    <string name="accessibility_service_description">Accessibility service for foreground app detection without repeated polling.</string>
 </resources>
