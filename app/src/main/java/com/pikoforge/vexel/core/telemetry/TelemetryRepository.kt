@@ -241,6 +241,8 @@ class TelemetryRepository(
         val coreIds = parseCpuIdList(presentRange.value)
             .ifEmpty { parseCpuIdList(possibleRange.value) }
             .ifEmpty { (0 until fallbackCount).toList() }
+            .distinct()
+            .sorted()
         val onlineSet = parseCpuIdList(onlineRange.value).toSet()
             .ifEmpty { coreIds.toSet() }
 
@@ -894,6 +896,7 @@ class TelemetryRepository(
     ): List<List<Int>> {
         val policyDir = File("/sys/devices/system/cpu/cpufreq")
         val policyGroups = mutableListOf<List<Int>>()
+        val assignedCores = HashSet<Int>()
         try {
             val policyDirs = policyDir.listFiles { f -> f.isDirectory && f.name.startsWith("policy") }
                 ?.sortedBy { it.name.removePrefix("policy").toIntOrNull() ?: 999 }
@@ -903,17 +906,23 @@ class TelemetryRepository(
                     .value ?: readNodeProbeFirst("${pd.absolutePath}/affected_cpus", allowRootFallback).value
                 val ids = related?.split(whitespaceRegex)
                     ?.mapNotNull { it.trim().toIntOrNull() }
-                    ?.filter { it in coreIds }
+                    ?.filter { it in coreIds && it !in assignedCores }
+                    ?.distinct()
                     ?.sorted()
                     .orEmpty()
-                if (ids.isNotEmpty() && policyGroups.none { it == ids }) {
+                if (ids.isNotEmpty()) {
+                    assignedCores.addAll(ids)
                     policyGroups.add(ids)
                 }
             }
         } catch (_: Exception) {
             // Fallback to grouping by max frequency
         }
+        val missingCores = coreIds.filter { it !in assignedCores }.sorted()
         if (policyGroups.isNotEmpty()) {
+            if (missingCores.isNotEmpty()) {
+                policyGroups.add(missingCores)
+            }
             return policyGroups.sortedBy { grp -> maxFreqs[grp.first()] ?: 0L }
         }
         val byFreq = coreIds.groupBy { maxFreqs[it] ?: 0L }
@@ -1105,6 +1114,23 @@ class TelemetryRepository(
             val h = totalMin / 60L
             val m = totalMin % 60L
             return "${h}j ${m}m"
+        }
+
+        fun formatDurationDhms(ms: Long): String {
+            val totalSec = (ms / 1_000L).coerceAtLeast(0L)
+            val d = totalSec / 86_400L
+            val h = (totalSec % 86_400L) / 3_600L
+            val m = (totalSec % 3_600L) / 60L
+            val s = totalSec % 60L
+            return if (d > 0L) "${d}h ${h}j ${m}m ${s}d" else "${h}j ${m}m ${s}d"
+        }
+
+        fun formatDurationHms(ms: Long): String {
+            val totalSec = (ms / 1_000L).coerceAtLeast(0L)
+            val h = totalSec / 3_600L
+            val m = (totalSec % 3_600L) / 60L
+            val s = totalSec % 60L
+            return "${h}j ${m}m ${s}d"
         }
     }
 }

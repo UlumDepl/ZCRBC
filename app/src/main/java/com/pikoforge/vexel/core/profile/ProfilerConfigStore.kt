@@ -1,6 +1,7 @@
 package com.pikoforge.vexel.core.profile
 
 import android.content.Context
+import com.pikoforge.vexel.core.logging.VexelLogManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -36,11 +37,13 @@ class ProfilerConfigStore(private val context: Context) {
     suspend fun saveGovernorCpu(governor: String?) = withContext(Dispatchers.IO) {
         writeAtomic(KEY_GOVERNOR, governor?.takeIf { it.isNotBlank() })
         writeAtomic(KEY_UPDATED_AT, System.currentTimeMillis().toString())
+        VexelLogManager.event("ProfilerConfigStore", "Governor disimpan: ${governor ?: "Ikuti Sistem"}")
     }
 
     suspend fun saveIoScheduler(scheduler: String?) = withContext(Dispatchers.IO) {
         writeAtomic(KEY_IO_SCHEDULER, scheduler?.takeIf { it.isNotBlank() })
         writeAtomic(KEY_UPDATED_AT, System.currentTimeMillis().toString())
+        VexelLogManager.event("ProfilerConfigStore", "I/O Scheduler disimpan: ${scheduler ?: "Ikuti Sistem"}")
     }
 
     private fun readKey(name: String): String? {
@@ -65,8 +68,9 @@ class ProfilerConfigStore(private val context: Context) {
                 target.writeText(value, Charsets.UTF_8)
                 runCatching { tmp.delete() }
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             runCatching { tmp.delete() }
+            VexelLogManager.error("ProfilerConfigStore", "Gagal tulis atomik $name", e)
         }
     }
 

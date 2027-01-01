@@ -36,7 +36,6 @@ import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.DeveloperBoard
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Memory
@@ -88,6 +87,7 @@ import com.pikoforge.vexel.R
 import com.pikoforge.vexel.core.TweakResult
 import com.pikoforge.vexel.core.capability.CapabilityRepository
 import com.pikoforge.vexel.core.capability.DeviceCapabilities
+import com.pikoforge.vexel.core.logging.VexelLogManager
 import com.pikoforge.vexel.core.memory.MemoryOverviewSnapshot
 import com.pikoforge.vexel.core.memory.MemoryTuningController
 import com.pikoforge.vexel.core.power.PowerAction
@@ -123,7 +123,7 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 private enum class MonitorSheet {
-    POWER, CPU, BATTERY, NETWORK, THERMAL, DISPLAY_GPU, MEMORY, STORAGE, DEVICE, ACCESS_STATUS
+    POWER, CPU, NETWORK, THERMAL, DISPLAY_GPU, MEMORY, STORAGE, DEVICE, ACCESS_STATUS
 }
 
 @Composable
@@ -132,7 +132,8 @@ fun MonitorScreen(
     memoryTuningController: MemoryTuningController,
     capabilityRepository: CapabilityRepository,
     powerActionController: PowerActionController,
-    settings: SettingsStore
+    settings: SettingsStore,
+    onOpenPowerStats: () -> Unit = {}
 ) {
     val caps by capabilityRepository.capabilitiesFlow.collectAsState()
     val cpuDetail by viewModel.cpuDetail.collectAsState()
@@ -196,9 +197,19 @@ fun MonitorScreen(
                     onClick = {
                         val next = if (isDark) SettingsStore.ThemeMode.LIGHT else SettingsStore.ThemeMode.DARK
                         settings.setThemeMode(next)
+                        VexelLogManager.updateUiPreferences(
+                            languageLabel = settings.getLanguageMode().name,
+                            themeLabel = next.name
+                        )
+                        VexelLogManager.event("Monitor", "Tema diubah ke ${next.name}")
                     },
                     onLongClick = {
                         settings.setThemeMode(SettingsStore.ThemeMode.SYSTEM)
+                        VexelLogManager.updateUiPreferences(
+                            languageLabel = settings.getLanguageMode().name,
+                            themeLabel = SettingsStore.ThemeMode.SYSTEM.name
+                        )
+                        VexelLogManager.event("Monitor", "Tema direset mengikuti sistem")
                         showToast(themeFollowMsg)
                     },
                     contentDescription = if (isDark) stringResource(R.string.theme_switch_light) else stringResource(R.string.theme_switch_dark)
@@ -243,7 +254,10 @@ fun MonitorScreen(
         ) {
             BatteryTileCard(
                 battery = battery,
-                onClick = { activeSheet = MonitorSheet.BATTERY },
+                onClick = {
+                    VexelLogManager.event("Monitor", "Membuka Statistik Daya")
+                    onOpenPowerStats()
+                },
                 modifier = Modifier.weight(1f).fillMaxHeight()
             )
             NetworkTileCard(
@@ -289,16 +303,16 @@ fun MonitorScreen(
             )
         }
 
-        // 3. Device Identity Card
-        DeviceIdentityCard(
-            info = deviceInfo,
-            onClick = { activeSheet = MonitorSheet.DEVICE }
-        )
-
-        // 4. Access Status Card (replaces Proses Teratas)
+        // 3. Access Status Card (di atas Identitas Perangkat)
         AccessStatusCard(
             caps = caps,
             onClick = { activeSheet = MonitorSheet.ACCESS_STATUS }
+        )
+
+        // 4. Device Identity Card (diperbesar & informatif)
+        DeviceIdentityCard(
+            info = deviceInfo,
+            onClick = { activeSheet = MonitorSheet.DEVICE }
         )
 
         Spacer(
@@ -318,10 +332,6 @@ fun MonitorScreen(
         )
         MonitorSheet.CPU -> CpuDetailBottomSheet(
             detail = cpuDetail,
-            onDismiss = { activeSheet = null }
-        )
-        MonitorSheet.BATTERY -> BatteryDetailSheet(
-            battery = battery,
             onDismiss = { activeSheet = null }
         )
         MonitorSheet.NETWORK -> NetworkDetailSheet(
@@ -439,6 +449,9 @@ private fun CpuDualModeCard(
     val totalUtil = detail?.totalUtilization?.value
     val hasTrueLoad = detail?.totalUtilization?.status == AvailabilityStatus.OK && totalUtil != null
     val isBars = displayMode == SettingsStore.CpuCardDisplayMode.CORE_BARS
+    val distinctCores = remember(detail?.cores) {
+        detail?.cores?.distinctBy { it.coreId }?.sortedBy { it.coreId }.orEmpty()
+    }
 
     val headerValue = when {
         detail == null -> "--"
@@ -478,7 +491,11 @@ private fun CpuDualModeCard(
                             text = if (isBars) {
                                 stringResource(R.string.cpu_status_title)
                             } else {
-                                if (hasTrueLoad) "CPU: $headerValue" else "CPU: ${stringResource(R.string.scale_freq_label)}"
+                                if (hasTrueLoad) {
+                                    stringResource(R.string.cpu_load_prefix, headerValue)
+                                } else {
+                                    stringResource(R.string.cpu_scale_prefix, stringResource(R.string.scale_freq_label))
+                                }
                             },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
@@ -566,7 +583,9 @@ private fun CpuDualModeCard(
                         verticalAlignment = Alignment.Bottom
                     ) {
                         detail.clusters.forEachIndexed { cIdx, cluster ->
-                            val clusterCores = cluster.coreIds.mapNotNull { id -> detail.cores.firstOrNull { it.coreId == id } }
+                            val clusterCores = cluster.coreIds.distinct().mapNotNull { id ->
+                                distinctCores.firstOrNull { it.coreId == id }
+                            }
                             Row(
                                 modifier = Modifier.weight(clusterCores.size.coerceAtLeast(1).toFloat()),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -621,15 +640,17 @@ private fun CpuDualModeCard(
                         }
                     }
                 } else {
-                    // Model 2: 2-column frequency grid floating cleanly over area waveform
-                    val rows = detail.cores.chunked(2)
+                    // Model 2: grid 2 kolom murni dari inti unik (sel ganjil terakhir dipusatkan)
+                    val rows = distinctCores.chunked(2)
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         rows.forEach { pair ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                pair.forEach { core ->
+                                if (pair.size == 1) {
+                                    val core = pair.first()
+                                    Spacer(Modifier.weight(0.5f))
                                     Text(
                                         text = if (!core.isOnline) "Offline" else core.currentFreqKhz?.let { "${it / 1000L} MHz" } ?: "N/A",
                                         style = MaterialTheme.typography.titleSmall.tabular(),
@@ -638,8 +659,19 @@ private fun CpuDualModeCard(
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.weight(1f)
                                     )
+                                    Spacer(Modifier.weight(0.5f))
+                                } else {
+                                    pair.forEach { core ->
+                                        Text(
+                                            text = if (!core.isOnline) "Offline" else core.currentFreqKhz?.let { "${it / 1000L} MHz" } ?: "N/A",
+                                            style = MaterialTheme.typography.titleSmall.tabular(),
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
                                 }
-                                if (pair.size == 1) Spacer(Modifier.weight(1f))
                             }
                         }
                     }
@@ -950,8 +982,8 @@ private fun Memory3RingCard(
                 ramColor = palette.accentRam,
                 zramColor = palette.accentZram,
                 swapColor = palette.accentSwap,
-                size = 64.dp,
-                strokeWidth = 5.dp,
+                size = 68.dp,
+                strokeWidth = 5.5.dp,
                 gap = 3.dp
             )
             Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.weight(1f)) {
@@ -1017,14 +1049,14 @@ private fun StorageRingCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Clean XX% only inside ring (no tiny GB label inside ring)
+            // Clean XX% only inside ring matching 3-ring Memory diameter (68.dp, thick 9.dp stroke)
             VexelRingGauge(
                 progress = pct,
                 label = "",
                 valueText = if (storage != null) "${(pct * 100).toInt()}%" else "--",
                 accentColor = palette.accentStorage,
-                size = 64.dp,
-                strokeWidth = 6.dp
+                size = 68.dp,
+                strokeWidth = 9.dp
             )
             Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
                 Text(
@@ -1034,7 +1066,7 @@ private fun StorageRingCard(
                     maxLines = 1
                 )
                 Text(
-                    text = storage?.let { "dari ${TelemetryRepository.formatDecimalGb(it.totalBytes)}" } ?: stringResource(R.string.loading),
+                    text = storage?.let { stringResource(R.string.from_total_prefix, TelemetryRepository.formatDecimalGb(it.totalBytes)) } ?: stringResource(R.string.loading),
                     style = MaterialTheme.typography.labelSmall.tabular(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1
@@ -1051,49 +1083,69 @@ private fun DeviceIdentityCard(
 ) {
     val palette = LocalVexelPalette.current
     val monogram = info?.manufacturer?.take(1)?.uppercase(Locale.US) ?: "A"
-    VexelCard(modifier = Modifier.fillMaxWidth(), onClick = onClick) {
+    VexelCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 152.dp),
+        onClick = onClick
+    ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .size(70.dp)
+                    .clip(RoundedCornerShape(18.dp))
                     .background(palette.badgeBg),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = monogram,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
                     color = palette.badgeFg
                 )
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = info?.displayName ?: stringResource(R.string.loading),
                     style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (info != null) "${info.socName} · Android ${info.androidVersion} · API ${info.apiLevel}" else "--",
+                    text = info?.socName ?: "--",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (info != null) "Android ${info.androidVersion} · API ${info.apiLevel}" else "--",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (info != null) {
-                    Text(
-                        text = "${stringResource(R.string.label_uptime)} ${TelemetryRepository.formatDurationHm(info.uptimeMs)} · Sleep ${TelemetryRepository.formatDurationHm(info.deepSleepMs)} (${info.deepSleepPercent}%)",
-                        style = MaterialTheme.typography.labelSmall.tabular(),
-                        color = palette.primaryText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Text(
+                    text = if (info != null) stringResource(R.string.uptime_prefix, TelemetryRepository.formatDurationDhms(info.uptimeMs)) else "--",
+                    style = MaterialTheme.typography.labelSmall.tabular(),
+                    color = palette.primaryText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (info != null) stringResource(R.string.deep_sleep_prefix, TelemetryRepository.formatDurationHms(info.deepSleepMs), info.deepSleepPercent) else "--",
+                    style = MaterialTheme.typography.labelSmall.tabular(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
@@ -1268,7 +1320,7 @@ private fun CpuDetailBottomSheet(detail: CpuDetailSnapshot?, onDismiss: () -> Un
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BatteryDetailSheet(battery: BatterySnapshot?, onDismiss: () -> Unit) {
+internal fun BatteryDetailSheet(battery: BatterySnapshot?, onDismiss: () -> Unit) {
     val palette = LocalVexelPalette.current
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = palette.cardSurface, contentColor = MaterialTheme.colorScheme.onSurface) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {

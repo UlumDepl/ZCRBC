@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="splash_screen_background">#0E0F14</color>
-    <color name="vexel_bg_dark">#0E0F14</color>
-    <color name="vexel_primary">#6F7CFB</color>
-    <color name="vexel_primary_container">#212957</color>
-    <color name="vexel_surface">#171A24</color>
-    <color name="vexel_on_primary">#090C1E</color>
-    <color name="vexel_on_surface">#EEEFF3</color>
-    <color name="vexel_success">#47D1A2</color>
-    <color name="vexel_warning">#F2BD60</color>
-    <color name="vexel_error">#F27482</color>
+    <color name="splash_screen_background">#0E1016</color>
+    <color name="vexel_bg_dark">#0E1016</color>
+    <color name="vexel_primary">#7380EC</color>
+    <color name="vexel_primary_container">#222A55</color>
+    <color name="vexel_surface">#141721</color>
+    <color name="vexel_on_primary">#0B0E1E</color>
+    <color name="vexel_on_surface">#ECEEF4</color>
+    <color name="vexel_success">#3BB28A</color>
+    <color name="vexel_warning">#E2A44D</color>
+    <color name="vexel_error">#D45B6B</color>
 </resources>

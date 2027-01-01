@@ -209,7 +209,7 @@ class MemoryTuningController(
         }
         if (allowRoot) {
             val q = RootShell.shellQuote(path) ?: return null
-            val out = rootShell.runTrustedBatch("cat $q 2>/dev/null")
+            val out = rootShell.runTrustedBatchWithTimeout("cat $q 2>/dev/null", 2L)
             if (!out.isNullOrBlank()) return out.trim()
         }
         return null

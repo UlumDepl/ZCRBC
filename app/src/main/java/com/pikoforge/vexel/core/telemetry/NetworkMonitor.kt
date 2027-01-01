@@ -9,6 +9,7 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.SystemClock
 import android.telephony.TelephonyManager
+import com.pikoforge.vexel.core.logging.VexelLogManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -67,10 +68,11 @@ class NetworkMonitor(private val context: Context) {
             val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
             cm.registerDefaultNetworkCallback(callback)
             registered = true
-        } catch (_: SecurityException) {
-            // Leave polling fallback active
-        } catch (_: Exception) {
-            // Ignore registration failures on restricted OEM builds
+            VexelLogManager.event("NetworkMonitor", "NetworkCallback terdaftar")
+        } catch (e: SecurityException) {
+            VexelLogManager.warn("NetworkMonitor", "Izin akses jaringan dibatasi saat registerDefaultNetworkCallback", e)
+        } catch (e: Exception) {
+            VexelLogManager.warn("NetworkMonitor", "registerDefaultNetworkCallback gagal", e)
         }
         refreshMeta()
     }
@@ -135,6 +137,7 @@ class NetworkMonitor(private val context: Context) {
                 prevRx = -1L
                 prevTx = -1L
                 prevMs = 0L
+                VexelLogManager.event("NetworkMonitor", "Transport aktif: $transport")
             }
         }
 

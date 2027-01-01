@@ -56,7 +56,7 @@ class SettingsStore(context: Context) {
     private val _languageModeFlow = MutableStateFlow(getLanguageMode())
     val languageModeFlow: StateFlow<LanguageMode> = _languageModeFlow.asStateFlow()
 
-    private val _cpuCardModeFlow = MutableStateFlow(getCpuCardDisplayMode())
+    private val _cpuCardModeFlow = MutableStateFlow(loadInitialCpuCardMode())
     val cpuCardModeFlow: StateFlow<CpuCardDisplayMode> = _cpuCardModeFlow.asStateFlow()
 
     // --- Language ---
@@ -78,11 +78,25 @@ class SettingsStore(context: Context) {
         _languageModeFlow.value = mode
     }
 
-    // --- CPU card display mode ---
+    // --- CPU card display mode (default WAVEFORM_FREQ dengan migrasi sekali jalan) ---
+    private fun loadInitialCpuCardMode(): CpuCardDisplayMode {
+        if (!prefs.getBoolean(KEY_CPU_MODE_V2_MIGRATED, false)) {
+            if (!prefs.getBoolean(KEY_CPU_MODE_EXPLICIT, false)) {
+                prefs.edit()
+                    .putString(KEY_CPU_CARD_MODE, "waveform_freq")
+                    .putBoolean(KEY_CPU_MODE_V2_MIGRATED, true)
+                    .apply()
+            } else {
+                prefs.edit().putBoolean(KEY_CPU_MODE_V2_MIGRATED, true).apply()
+            }
+        }
+        return getCpuCardDisplayMode()
+    }
+
     fun getCpuCardDisplayMode(): CpuCardDisplayMode {
-        return when (prefs.getString(KEY_CPU_CARD_MODE, "core_bars")) {
-            "waveform_freq" -> CpuCardDisplayMode.WAVEFORM_FREQ
-            else -> CpuCardDisplayMode.CORE_BARS
+        return when (prefs.getString(KEY_CPU_CARD_MODE, "waveform_freq")) {
+            "core_bars" -> CpuCardDisplayMode.CORE_BARS
+            else -> CpuCardDisplayMode.WAVEFORM_FREQ
         }
     }
 
@@ -91,7 +105,11 @@ class SettingsStore(context: Context) {
             CpuCardDisplayMode.WAVEFORM_FREQ -> "waveform_freq"
             CpuCardDisplayMode.CORE_BARS -> "core_bars"
         }
-        prefs.edit().putString(KEY_CPU_CARD_MODE, value).apply()
+        prefs.edit()
+            .putString(KEY_CPU_CARD_MODE, value)
+            .putBoolean(KEY_CPU_MODE_EXPLICIT, true)
+            .putBoolean(KEY_CPU_MODE_V2_MIGRATED, true)
+            .apply()
         _cpuCardModeFlow.value = mode
     }
 
@@ -266,5 +284,7 @@ class SettingsStore(context: Context) {
         private const val KEY_OPTIMIZED_GAMES = "optimized_game_packages"
         private const val KEY_LANGUAGE_MODE = "language_mode"
         private const val KEY_CPU_CARD_MODE = "cpu_card_mode"
+        private const val KEY_CPU_MODE_V2_MIGRATED = "cpu_mode_default_v2_migrated"
+        private const val KEY_CPU_MODE_EXPLICIT = "cpu_card_mode_user_explicit"
     }
 }

@@ -24,6 +24,8 @@
     <string name="cpu_status_title">Status CPU</string>
     <string name="cpu_display_options">Opsi tampilan CPU</string>
     <string name="cpu_bars_per_core">Batang per inti</string>
+    <string name="cpu_load_prefix">Beban CPU: %1$s</string>
+    <string name="cpu_scale_prefix">Skala CPU: %1$s</string>
     <string name="scale_freq_label">Skala Freq</string>
     <string name="governors_available">Governor Tersedia</string>
     <string name="tile_battery">Baterai</string>
@@ -32,9 +34,11 @@
     <string name="tile_display">Tampilan</string>
     <string name="memory">Memori</string>
     <string name="tile_storage">Penyimpanan</string>
+    <string name="from_total_prefix">dari %1$s</string>
     <string name="external_storage">Penyimpanan Eksternal</string>
     <string name="no_external_storage">Tidak ada penyimpanan eksternal terdeteksi.</string>
-    <string name="label_uptime">Uptime</string>
+    <string name="uptime_prefix">Waktu aktif: %1$s</string>
+    <string name="deep_sleep_prefix">Deep sleep: %1$s (%2$d%%)</string>
     <string name="access_status_title">Status Akses</string>
     <string name="power_control">Kontrol Daya</string>
     <string name="power_requires_root">Aksi daya sistem memerlukan akses Root atau Shizuku.</string>
@@ -57,6 +61,43 @@
     <string name="swap_split_notice">Kernel menampilkan ZRAM dan Swap pada counter pendukung yang sama.</string>
     <string name="tuning_requires_root">Tuning memori memerlukan akses Root.</string>
 
+    <!-- Power Statistics -->
+    <string name="power_stats_title">Statistik Daya</string>
+    <string name="power_stats_chart_title">Statistik</string>
+    <string name="power_stats_chart_help_title">Panduan Grafik Daya</string>
+    <string name="power_stats_chart_help_body">Grafik mencatat persentase baterai, voltase, suhu, dan daya selama sesi berjalan. Garis hijau menunjukkan pengisian, garis utama menunjukkan pemakaian, dan garis putus menandai jeda perekaman.</string>
+    <string name="power_stats_waiting_samples">Mengumpulkan sampel daya…</string>
+    <string name="power_stats_energy_label">Energi</string>
+    <string name="power_stats_temp_label">Suhu</string>
+    <string name="power_stats_volt_label">Volt</string>
+    <string name="power_stats_status_label">Status</string>
+    <string name="power_stats_avg_label">Rata-rata</string>
+    <string name="power_stats_used_label">Terpakai</string>
+    <string name="power_stats_est_label">Estimasi</string>
+    <string name="power_stats_reset">Reset Sesi</string>
+    <string name="power_stats_reset_confirm">Hapus seluruh riwayat statistik daya pada sesi ini?</string>
+    <string name="power_stats_reset_done">Sesi statistik daya telah di-reset.</string>
+    <string name="power_stats_apps_title">Aktivitas Aplikasi</string>
+    <string name="power_stats_attribution_title">Metode Atribusi</string>
+    <string name="power_stats_attribution_body">Daya rata-rata, suhu, dan durasi foreground tiap aplikasi dikorelasikan dari data UsageStats Android bersama pembacaan telemetri baterai nyata selama sesi.</string>
+    <string name="power_stats_filter_discharging">Menguras</string>
+    <string name="power_stats_filter_charging">Mengisi</string>
+    <string name="power_stats_sort_power">Daya</string>
+    <string name="power_stats_sort_temp">Suhu</string>
+    <string name="power_stats_sort_duration">Durasi</string>
+    <string name="power_stats_usage_perm_desc">Berikan izin Akses Penggunaan agar Vexel dapat mengaitkan aplikasi aktif dengan daya dan suhu baterai.</string>
+    <string name="power_stats_grant_usage">Buka Akses Penggunaan</string>
+    <string name="power_stats_apps_empty">Belum ada aktivitas aplikasi yang cocok pada sesi ini.</string>
+    <string name="power_stats_avg_power_row">Daya Rata-rata</string>
+    <string name="power_stats_avg_temp_row">Suhu Rata-rata</string>
+    <string name="power_stats_max_temp_row">Suhu Puncak</string>
+    <string name="power_stats_fg_duration_row">Durasi Foreground</string>
+    <string name="power_stats_samples_row">Sampel Terkait</string>
+    <string name="power_stats_copy_pkg">Salin Paket</string>
+    <string name="power_stats_pkg_copied">Nama paket disalin.</string>
+    <string name="power_stats_app_info">Info Aplikasi</string>
+    <string name="settings_open_failed">Tidak dapat membuka halaman pengaturan sistem.</string>
+
     <!-- Utilities -->
     <string name="game_optimization_title">Optimasi Game</string>
     <string name="games_selected_suffix">game dipilih</string>
@@ -66,7 +107,7 @@
     <string name="label_io_scheduler">I/O Scheduler</string>
     <string name="follow_system">Ikuti Sistem</string>
     <string name="advanced_tweaks_title">Tweak Lanjutan</string>
-    <string name="advanced_tweaks_hint">Modul tweak kernel tambahan sedang disiapkan.</string>
+    <string name="advanced_tweaks_hint">Penyesuaian GPU dan memori tambahan segera hadir.</string>
     <string name="pick_game_title">Pilih Game</string>
     <string name="search_apps_hint">Cari aplikasi atau paket…</string>
     <string name="filter_all">Semua</string>
@@ -79,22 +120,30 @@
     <string name="cache_size_label">Ukuran cache</string>
     <string name="cache_cleared_toast">Cache aplikasi dibersihkan.</string>
     <string name="language_title">Bahasa</string>
-    <string name="lang_system">Sistem</string>
     <string name="lang_id">Indonesia</string>
     <string name="lang_en">English</string>
     <string name="debug_log_title">Log Debug &amp; Laporan Crash</string>
     <string name="enable_debug_log">Aktifkan log debug</string>
+    <string name="crash_count_label">Crash: %1$d</string>
+    <string name="last_crash_label">Crash terakhir: %1$s</string>
     <string name="no_logs_saved">Belum ada log tersimpan</string>
-    <string name="view_log">Lihat</string>
-    <string name="copy_log">Salin</string>
-    <string name="export_log">Ekspor</string>
-    <string name="delete_log">Hapus</string>
+    <string name="view_log">Lihat Log</string>
+    <string name="copy_log">Salin Log</string>
+    <string name="export_log">Ekspor Log</string>
+    <string name="delete_log">Hapus Log</string>
+    <string name="log_filter_all">Semua</string>
+    <string name="log_filter_crash">Crash</string>
+    <string name="log_filter_runtime">Runtime</string>
+    <string name="jump_to_latest">Ke Terbaru</string>
+    <string name="log_empty_filter">Tidak ada entri log pada filter ini.</string>
+    <string name="no_export_app">Tidak ada aplikasi untuk membagikan log.</string>
     <string name="delete_log_confirm">Hapus semua log debug dan crash yang tersimpan?</string>
     <string name="log_copied_toast">Log disalin ke papan klip.</string>
     <string name="log_cleared_toast">Log dihapus.</string>
     <string name="developed_by">Dikembangkan oleh PikoForge</string>
 
     <!-- Common Actions & Status -->
+    <string name="action_back">Kembali</string>
     <string name="action_add">Tambah</string>
     <string name="action_remove">Hapus</string>
     <string name="action_reload">Muat ulang</string>

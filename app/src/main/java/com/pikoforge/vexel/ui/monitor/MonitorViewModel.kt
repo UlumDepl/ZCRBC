@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.pikoforge.vexel.core.capability.CapabilityRepository
 import com.pikoforge.vexel.core.memory.MemoryOverviewSnapshot
 import com.pikoforge.vexel.core.memory.MemoryTuningController
+import com.pikoforge.vexel.core.power.PowerStatsStore
 import com.pikoforge.vexel.core.telemetry.BatterySnapshot
 import com.pikoforge.vexel.core.telemetry.CpuDetailSnapshot
 import com.pikoforge.vexel.core.telemetry.DeviceIdentitySnapshot
@@ -22,7 +23,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * Pemilik tunggal lifecycle polling untuk halaman Monitor.
@@ -34,7 +34,8 @@ class MonitorViewModel(
     private val telemetryRepository: TelemetryRepository,
     private val memoryTuningController: MemoryTuningController,
     private val networkMonitor: NetworkMonitor,
-    private val capabilityRepository: CapabilityRepository
+    private val capabilityRepository: CapabilityRepository,
+    private val powerStatsStore: PowerStatsStore
 ) : ViewModel() {
 
     private val _cpuDetail = MutableStateFlow<CpuDetailSnapshot?>(null)
@@ -84,7 +85,9 @@ class MonitorViewModel(
         directFastJob = viewModelScope.launch(Dispatchers.IO) {
             while (true) {
                 try {
-                    _battery.value = telemetryRepository.sampleBattery()
+                    val bat = telemetryRepository.sampleBattery()
+                    _battery.value = bat
+                    powerStatsStore.recordSample(bat)
                     _deviceInfo.value = telemetryRepository.sampleDeviceIdentity(_cpuDetail.value?.socName)
                     networkMonitor.sampleThroughput()
                 } catch (e: CancellationException) {

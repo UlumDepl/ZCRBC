@@ -1,5 +1,6 @@
 package com.pikoforge.vexel.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -61,6 +62,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pikoforge.vexel.R
 import com.pikoforge.vexel.VexelApplication
+import com.pikoforge.vexel.core.logging.VexelLogManager
 import com.pikoforge.vexel.data.SettingsStore
 import com.pikoforge.vexel.ui.components.VexelToastPill
 import com.pikoforge.vexel.ui.monitor.MonitorViewModel
@@ -68,7 +70,10 @@ import com.pikoforge.vexel.ui.screen.MonitorScreen
 import com.pikoforge.vexel.ui.screen.OnboardingScreen
 import com.pikoforge.vexel.ui.screen.OtomatisasiScreen
 import com.pikoforge.vexel.ui.screen.PengaturanScreen
+import com.pikoforge.vexel.ui.screen.PowerStatsScreen
 import com.pikoforge.vexel.ui.screen.UtilitasScreen
+import com.pikoforge.vexel.ui.splash.SplashState
+import com.pikoforge.vexel.ui.splash.VexelSplashOverlay
 import com.pikoforge.vexel.ui.theme.BorderStrokeWidth
 import com.pikoforge.vexel.ui.theme.LocalVexelPalette
 import com.pikoforge.vexel.ui.theme.MinTouchTarget
@@ -99,6 +104,7 @@ fun AppNavigation(
     val app = VexelApplication.instance
     val onboarded by app.settings.onboardingCompleteFlow.collectAsState()
 
+    var showSplash by remember { mutableStateOf(!SplashState.hasShownSplashThisProcess) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(toastMessage) {
         if (toastMessage != null) {
@@ -110,99 +116,122 @@ fun AppNavigation(
     CompositionLocalProvider(
         LocalVexelToast provides { msg -> toastMessage = msg }
     ) {
-        if (!onboarded) {
-            OnboardingScreen { mode, accepted ->
-                app.settings.setPrivilegeMode(mode)
-                if (accepted) app.settings.setRootRiskAccepted(true)
-                app.settings.setOnboardingComplete(true)
-                app.privilegeManager.refresh()
-                app.capabilityRepository.refresh()
-            }
-            return@CompositionLocalProvider
-        }
-
-        // Single lifecycle-aware ViewModel owner for Monitor polling
-        val monitorViewModel: MonitorViewModel = viewModel(
-            factory = object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return MonitorViewModel(
-                        telemetryRepository = app.telemetryRepository,
-                        memoryTuningController = app.memoryTuningController,
-                        networkMonitor = app.networkMonitor,
-                        capabilityRepository = app.capabilityRepository
-                    ) as T
-                }
-            }
-        )
-
-        val lifecycleOwner = LocalLifecycleOwner.current
-        DisposableEffect(lifecycleOwner) {
-            val obs = LifecycleEventObserver { _, event ->
-                when (event) {
-                    Lifecycle.Event.ON_START -> monitorViewModel.startPolling()
-                    Lifecycle.Event.ON_RESUME -> {
-                        monitorViewModel.refreshStorageNow()
-                        monitorViewModel.recheckCapabilities()
-                    }
-                    Lifecycle.Event.ON_STOP -> monitorViewModel.stopPolling()
-                    else -> Unit
-                }
-            }
-            lifecycleOwner.lifecycle.addObserver(obs)
-            onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
-        }
-
-        val destinations = VexelDestination.all
-        val pagerState = rememberPagerState(initialPage = 0, pageCount = { destinations.size })
-        val scope = rememberCoroutineScope()
-
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
         ) {
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize(),
-                beyondViewportPageCount = 1
-            ) { page ->
-                when (destinations[page]) {
-                    VexelDestination.Monitor -> MonitorScreen(
-                        viewModel = monitorViewModel,
-                        memoryTuningController = app.memoryTuningController,
-                        capabilityRepository = app.capabilityRepository,
-                        powerActionController = app.powerActionController,
-                        settings = app.settings
+            if (!onboarded) {
+                OnboardingScreen { mode, accepted ->
+                    app.settings.setPrivilegeMode(mode)
+                    if (accepted) app.settings.setRootRiskAccepted(true)
+                    app.settings.setOnboardingComplete(true)
+                    app.privilegeManager.refresh()
+                    app.capabilityRepository.refresh()
+                    VexelLogManager.event("Onboarding", "Selesai memilih mode akses ${mode.name}")
+                }
+            } else {
+                // Single lifecycle-aware ViewModel owner for Monitor polling
+                val monitorViewModel: MonitorViewModel = viewModel(
+                    factory = object : ViewModelProvider.Factory {
+                        @Suppress("UNCHECKED_CAST")
+                        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                            return MonitorViewModel(
+                                telemetryRepository = app.telemetryRepository,
+                                memoryTuningController = app.memoryTuningController,
+                                networkMonitor = app.networkMonitor,
+                                capabilityRepository = app.capabilityRepository,
+                                powerStatsStore = app.powerStatsStore
+                            ) as T
+                        }
+                    }
+                )
+
+                val lifecycleOwner = LocalLifecycleOwner.current
+                DisposableEffect(lifecycleOwner) {
+                    val obs = LifecycleEventObserver { _, event ->
+                        when (event) {
+                            Lifecycle.Event.ON_START -> monitorViewModel.startPolling()
+                            Lifecycle.Event.ON_RESUME -> {
+                                monitorViewModel.refreshStorageNow()
+                                monitorViewModel.recheckCapabilities()
+                            }
+                            Lifecycle.Event.ON_STOP -> monitorViewModel.stopPolling()
+                            else -> Unit
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(obs)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+                }
+
+                val destinations = VexelDestination.all
+                val pagerState = rememberPagerState(initialPage = 0, pageCount = { destinations.size })
+                val scope = rememberCoroutineScope()
+                var showPowerStats by remember { mutableStateOf(false) }
+                val latestBattery by monitorViewModel.battery.collectAsState()
+
+                BackHandler(enabled = showPowerStats) {
+                    showPowerStats = false
+                }
+
+                Box(modifier = Modifier.fillMaxSize()) {
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize(),
+                        beyondViewportPageCount = 1
+                    ) { page ->
+                        when (destinations[page]) {
+                            VexelDestination.Monitor -> MonitorScreen(
+                                viewModel = monitorViewModel,
+                                memoryTuningController = app.memoryTuningController,
+                                capabilityRepository = app.capabilityRepository,
+                                powerActionController = app.powerActionController,
+                                settings = app.settings,
+                                onOpenPowerStats = { showPowerStats = true }
+                            )
+                            VexelDestination.Utilitas -> UtilitasScreen(
+                                settings = app.settings,
+                                profilerConfigStore = app.profilerConfigStore,
+                                telemetryRepository = app.telemetryRepository
+                            )
+                            VexelDestination.Otomatisasi -> OtomatisasiScreen(
+                                capabilityRepository = app.capabilityRepository
+                            )
+                            VexelDestination.Pengaturan -> PengaturanScreen(
+                                settings = app.settings,
+                                onLanguageSelected = onLanguageSelected
+                            )
+                        }
+                    }
+
+                    // Solid/high-alpha floating bottom pill bar (anti-ghosting)
+                    FloatingPillNavigation(
+                        destinations = destinations,
+                        currentPage = pagerState.currentPage,
+                        onSelectPage = { index ->
+                            VexelLogManager.event("Nav", "Pindah ke tab ${destinations[index].route}")
+                            scope.launch { pagerState.animateScrollToPage(index) }
+                        },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
                     )
-                    VexelDestination.Utilitas -> UtilitasScreen(
-                        settings = app.settings,
-                        profilerConfigStore = app.profilerConfigStore,
-                        telemetryRepository = app.telemetryRepository
-                    )
-                    VexelDestination.Otomatisasi -> OtomatisasiScreen(
-                        capabilityRepository = app.capabilityRepository
-                    )
-                    VexelDestination.Pengaturan -> PengaturanScreen(
-                        settings = app.settings,
-                        crashLogManager = app.crashLogManager,
-                        onLanguageSelected = onLanguageSelected
-                    )
+
+                    // Route Statistik Daya di luar tab navigasi bawah
+                    AnimatedVisibility(
+                        visible = showPowerStats,
+                        enter = fadeIn(tween(180)),
+                        exit = fadeOut(tween(160))
+                    ) {
+                        PowerStatsScreen(
+                            powerStatsStore = app.powerStatsStore,
+                            battery = latestBattery,
+                            onBack = { showPowerStats = false }
+                        )
+                    }
                 }
             }
-
-            // Solid/high-alpha floating bottom pill bar (anti-ghosting)
-            FloatingPillNavigation(
-                destinations = destinations,
-                currentPage = pagerState.currentPage,
-                onSelectPage = { index ->
-                    scope.launch { pagerState.animateScrollToPage(index) }
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-            )
 
             AnimatedVisibility(
                 visible = toastMessage != null,
@@ -214,6 +243,10 @@ fun AppNavigation(
                     .padding(horizontal = 24.dp, vertical = 84.dp)
             ) {
                 VexelToastPill(message = toastMessage.orEmpty())
+            }
+
+            if (showSplash) {
+                VexelSplashOverlay(onFinished = { showSplash = false })
             }
         }
     }

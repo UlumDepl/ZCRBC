@@ -10,6 +10,7 @@ import android.os.BatteryManager
 import android.os.RemoteException
 import android.util.Log
 import android.view.Display
+import com.pikoforge.vexel.core.logging.VexelLogManager
 import com.pikoforge.vexel.data.GameSessionTracker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -205,6 +206,7 @@ class TelemetryCoordinator(
                 display?.refreshRate?.toDouble() ?: 0.0
             } catch (e: Exception) {
                 Log.w(TAG, "Unable to read display refresh rate", e)
+                VexelLogManager.warn(TAG, "Gagal membaca refresh rate layar", e)
                 0.0
             }
         }

@@ -16,9 +16,10 @@ import com.pikoforge.vexel.core.detector.ForegroundDetector
 import com.pikoforge.vexel.core.detector.GameSessionState
 import com.pikoforge.vexel.core.detector.GameSessionStateMachine
 import com.pikoforge.vexel.core.detector.InstalledAppsRepository
-import com.pikoforge.vexel.core.logging.CrashLogManager
+import com.pikoforge.vexel.core.logging.VexelLogManager
 import com.pikoforge.vexel.core.memory.MemoryTuningController
 import com.pikoforge.vexel.core.power.PowerActionController
+import com.pikoforge.vexel.core.power.PowerStatsStore
 import com.pikoforge.vexel.core.profile.ProfilerConfigStore
 import com.pikoforge.vexel.core.telemetry.NetworkMonitor
 import com.pikoforge.vexel.core.telemetry.TelemetryRepository
@@ -87,10 +88,10 @@ class VexelApplication : Application() {
     lateinit var telemetryRepository: TelemetryRepository
         private set
 
-    lateinit var crashLogManager: CrashLogManager
+    lateinit var powerActionController: PowerActionController
         private set
 
-    lateinit var powerActionController: PowerActionController
+    lateinit var powerStatsStore: PowerStatsStore
         private set
 
     lateinit var memoryTuningController: MemoryTuningController
@@ -105,6 +106,8 @@ class VexelApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        // Pasang crash handler paling awal sebelum komponen apa pun dibuat.
+        VexelLogManager.init(this)
 
         settings = SettingsStore(this)
         rootShell = RootShell(verbose = BuildConfig.DEBUG)
@@ -120,12 +123,22 @@ class VexelApplication : Application() {
             rootShell = rootShell,
             shizukuBridge = shizukuBridge
         )
-        crashLogManager = CrashLogManager(
-            context = this,
-            isDebugEnabledProvider = { settings.isDebugLogEnabled() },
-            capabilitiesProvider = { capabilityRepository.current }
+        VexelLogManager.bindProviders(
+            debugEnabled = { settings.isDebugLogEnabled() },
+            capabilities = { capabilityRepository.current },
+            rootServiceStatus = {
+                if (capabilityRepository.current.level == com.pikoforge.vexel.core.capability.CapabilityLevel.ROOT_READY) {
+                    "Shell.cmd (uid=0)"
+                } else if (shizukuBridge.isDaemonBound()) {
+                    "Shizuku UserService"
+                } else {
+                    "Direct (Tanpa Root)"
+                }
+            },
+            activeLanguageProvider = { settings.getLanguageMode().name },
+            activeThemeProvider = { settings.getThemeMode().name }
         )
-        crashLogManager.installGlobalHandler()
+        VexelLogManager.event(TAG, "VexelApplication.onCreate selesai inisialisasi dasar")
         telemetryRepository = TelemetryRepository(
             context = this,
             rootShell = rootShell,
@@ -134,6 +147,12 @@ class VexelApplication : Application() {
         powerActionController = PowerActionController(
             rootShell = rootShell,
             capabilityRepository = capabilityRepository
+        )
+        powerStatsStore = PowerStatsStore(
+            context = this,
+            capabilityRepository = capabilityRepository,
+            rootShell = rootShell,
+            shizukuBridge = shizukuBridge
         )
         memoryTuningController = MemoryTuningController(
             rootShell = rootShell,

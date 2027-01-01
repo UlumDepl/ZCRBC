@@ -75,6 +75,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pikoforge.vexel.R
+import com.pikoforge.vexel.core.logging.VexelLogManager
 import com.pikoforge.vexel.core.profile.GameProfilerConfig
 import com.pikoforge.vexel.core.profile.ProfilerConfigStore
 import com.pikoforge.vexel.core.telemetry.TelemetryRepository
@@ -146,7 +147,11 @@ fun UtilitasScreen(
                             val ai = ri.activityInfo?.applicationInfo ?: return@mapNotNull null
                             val pkg = ai.packageName
                             if (pkg == context.packageName) return@mapNotNull null
-                            val label = runCatching { ri.loadLabel(pm).toString() }.getOrDefault(pkg)
+                            val label = try {
+                                ri.loadLabel(pm).toString()
+                            } catch (_: Exception) {
+                                pkg
+                            }
                             @Suppress("DEPRECATION")
                             val isGame = ai.category == ApplicationInfo.CATEGORY_GAME ||
                                 (ai.flags and ApplicationInfo.FLAG_IS_GAME) != 0
@@ -159,6 +164,7 @@ fun UtilitasScreen(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                VexelLogManager.warn("Utilitas", "Gagal memuat daftar aplikasi launcher", e)
                 appsError = e.message ?: "Error"
             } finally {
                 appsLoading = false
@@ -240,7 +246,10 @@ fun UtilitasScreen(
                 }
                 Spacer(Modifier.width(12.dp))
                 Button(
-                    onClick = { showAppPicker = true },
+                    onClick = {
+                        VexelLogManager.event("Utilitas", "Membuka pemilih game")
+                        showAppPicker = true
+                    },
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
@@ -371,6 +380,7 @@ fun UtilitasScreen(
                 scope.launch {
                     profilerConfigStore.saveGovernorCpu(v)
                     profilerConfig = profilerConfig.copy(governorCpu = v, updatedAtMs = System.currentTimeMillis())
+                    VexelLogManager.event("Utilitas", "Profil governor CPU disimpan: ${v ?: "SYSTEM"}")
                     showToast("${pick}")
                 }
             },
@@ -389,6 +399,7 @@ fun UtilitasScreen(
                 scope.launch {
                     profilerConfigStore.saveIoScheduler(v)
                     profilerConfig = profilerConfig.copy(ioScheduler = v, updatedAtMs = System.currentTimeMillis())
+                    VexelLogManager.event("Utilitas", "Profil I/O scheduler disimpan: ${v ?: "SYSTEM"}")
                     showToast("${pick}")
                 }
             },

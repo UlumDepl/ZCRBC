@@ -24,6 +24,8 @@
     <string name="cpu_status_title">CPU Status</string>
     <string name="cpu_display_options">CPU display options</string>
     <string name="cpu_bars_per_core">Bars per core</string>
+    <string name="cpu_load_prefix">CPU Load: %1$s</string>
+    <string name="cpu_scale_prefix">CPU Scale: %1$s</string>
     <string name="scale_freq_label">Freq Scale</string>
     <string name="governors_available">Available Governors</string>
     <string name="tile_battery">Battery</string>
@@ -32,9 +34,11 @@
     <string name="tile_display">Display</string>
     <string name="memory">Memory</string>
     <string name="tile_storage">Storage</string>
+    <string name="from_total_prefix">of %1$s</string>
     <string name="external_storage">External Storage</string>
     <string name="no_external_storage">No external storage detected.</string>
-    <string name="label_uptime">Uptime</string>
+    <string name="uptime_prefix">Uptime: %1$s</string>
+    <string name="deep_sleep_prefix">Deep sleep: %1$s (%2$d%%)</string>
     <string name="access_status_title">Access Status</string>
     <string name="power_control">Power Control</string>
     <string name="power_requires_root">System power actions require Root or Shizuku access.</string>
@@ -57,6 +61,43 @@
     <string name="swap_split_notice">Kernel exposes ZRAM and Swap on the same backing counters.</string>
     <string name="tuning_requires_root">Memory tuning requires Root access.</string>
 
+    <!-- Power Statistics -->
+    <string name="power_stats_title">Power Statistics</string>
+    <string name="power_stats_chart_title">Statistics</string>
+    <string name="power_stats_chart_help_title">Power Chart Guide</string>
+    <string name="power_stats_chart_help_body">The chart records battery level, voltage, temperature, and power draw over this session. Green segments show charging, primary line shows discharging, and dashed lines mark idle intervals.</string>
+    <string name="power_stats_waiting_samples">Collecting power samples…</string>
+    <string name="power_stats_energy_label">Energy</string>
+    <string name="power_stats_temp_label">Temp</string>
+    <string name="power_stats_volt_label">Volt</string>
+    <string name="power_stats_status_label">Status</string>
+    <string name="power_stats_avg_label">Average</string>
+    <string name="power_stats_used_label">Used</string>
+    <string name="power_stats_est_label">Estimate</string>
+    <string name="power_stats_reset">Reset Session</string>
+    <string name="power_stats_reset_confirm">Reset all recorded power statistics in this session?</string>
+    <string name="power_stats_reset_done">Power statistics session reset.</string>
+    <string name="power_stats_apps_title">App Activity</string>
+    <string name="power_stats_attribution_title">Attribution Method</string>
+    <string name="power_stats_attribution_body">Per-app power, temperature, and foreground duration are correlated from Android UsageStats events paired with live battery telemetry while Vexel records session samples.</string>
+    <string name="power_stats_filter_discharging">Discharging</string>
+    <string name="power_stats_filter_charging">Charging</string>
+    <string name="power_stats_sort_power">Power</string>
+    <string name="power_stats_sort_temp">Temp</string>
+    <string name="power_stats_sort_duration">Duration</string>
+    <string name="power_stats_usage_perm_desc">Grant Usage Access so Vexel can correlate active apps with power draw and battery temperature.</string>
+    <string name="power_stats_grant_usage">Grant Usage Access</string>
+    <string name="power_stats_apps_empty">No matching app activity in this session yet.</string>
+    <string name="power_stats_avg_power_row">Average Power</string>
+    <string name="power_stats_avg_temp_row">Average Temp</string>
+    <string name="power_stats_max_temp_row">Peak Temp</string>
+    <string name="power_stats_fg_duration_row">Foreground Time</string>
+    <string name="power_stats_samples_row">Correlated Samples</string>
+    <string name="power_stats_copy_pkg">Copy Package</string>
+    <string name="power_stats_pkg_copied">Package name copied.</string>
+    <string name="power_stats_app_info">App Info</string>
+    <string name="settings_open_failed">Unable to open system settings screen.</string>
+
     <!-- Utilities -->
     <string name="game_optimization_title">Game Optimization</string>
     <string name="games_selected_suffix">games selected</string>
@@ -66,7 +107,7 @@
     <string name="label_io_scheduler">I/O Scheduler</string>
     <string name="follow_system">Follow System</string>
     <string name="advanced_tweaks_title">Advanced Tweaks</string>
-    <string name="advanced_tweaks_hint">Additional kernel tweak modules are being prepared.</string>
+    <string name="advanced_tweaks_hint">Additional GPU and memory tuning is coming soon.</string>
     <string name="pick_game_title">Select Game</string>
     <string name="search_apps_hint">Search apps or packages…</string>
     <string name="filter_all">All</string>
@@ -79,22 +120,30 @@
     <string name="cache_size_label">Cache size</string>
     <string name="cache_cleared_toast">App cache cleared.</string>
     <string name="language_title">Language</string>
-    <string name="lang_system">System</string>
     <string name="lang_id">Indonesia</string>
     <string name="lang_en">English</string>
     <string name="debug_log_title">Debug Log &amp; Crash Reports</string>
     <string name="enable_debug_log">Enable debug logging</string>
+    <string name="crash_count_label">Crash: %1$d</string>
+    <string name="last_crash_label">Last crash: %1$s</string>
     <string name="no_logs_saved">No logs saved</string>
-    <string name="view_log">View</string>
-    <string name="copy_log">Copy</string>
-    <string name="export_log">Export</string>
-    <string name="delete_log">Delete</string>
+    <string name="view_log">View Log</string>
+    <string name="copy_log">Copy Log</string>
+    <string name="export_log">Export Log</string>
+    <string name="delete_log">Delete Log</string>
+    <string name="log_filter_all">All</string>
+    <string name="log_filter_crash">Crash</string>
+    <string name="log_filter_runtime">Runtime</string>
+    <string name="jump_to_latest">Latest</string>
+    <string name="log_empty_filter">No log entries match this filter.</string>
+    <string name="no_export_app">No app available to share logs.</string>
     <string name="delete_log_confirm">Delete all saved debug and crash logs?</string>
     <string name="log_copied_toast">Logs copied to clipboard.</string>
     <string name="log_cleared_toast">Logs deleted.</string>
     <string name="developed_by">Developed by PikoForge</string>
 
     <!-- Common Actions & Status -->
+    <string name="action_back">Back</string>
     <string name="action_add">Add</string>
     <string name="action_remove">Remove</string>
     <string name="action_reload">Reload</string>

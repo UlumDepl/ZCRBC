@@ -3,6 +3,7 @@ package com.pikoforge.vexel.core.capability
 import com.pikoforge.vexel.core.RootShell
 import com.pikoforge.vexel.core.ShizukuBridge
 import com.pikoforge.vexel.core.ShizukuConnectionStatus
+import com.pikoforge.vexel.core.logging.VexelLogManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -131,6 +132,8 @@ class CapabilityRepository(
             CapabilityLevel.SHIZUKU_READY -> "Shizuku"
             CapabilityLevel.NONE_DIRECT -> "Dasar"
         }
+
+        VexelLogManager.event("CapabilityRepo", "Probe: $label diag=${diagCode.name}")
 
         return DeviceCapabilities(
             level = level,

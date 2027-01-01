@@ -1,7 +1,9 @@
 package com.pikoforge.vexel.core
 
 import android.util.Log
+import com.pikoforge.vexel.core.logging.VexelLogManager
 import com.topjohnwu.superuser.Shell
+import java.util.concurrent.TimeUnit
 
 /**
  * Root-shell wrapper universal berbasis libsu 6.0.0.
@@ -46,10 +48,12 @@ class RootShell(private val verbose: Boolean = false) {
                 Shell.getShell()
             } catch (e: Exception) {
                 Log.w(TAG, "Shell.getShell failed", e)
+                VexelLogManager.warn(TAG, "probeRoot gagal membuka shell", e)
                 return RootProbe(false, "", false, "NO_SU_OR_DENIED: ${e.message ?: "shell gagal"}")
             }
 
             if (!shell.isRoot) {
+                VexelLogManager.event(TAG, "probeRoot: non-root shell")
                 return RootProbe(false, "", false, "NO_SU_OR_DENIED: izin root ditolak atau tidak tersedia")
             }
 
@@ -58,6 +62,7 @@ class RootShell(private val verbose: Boolean = false) {
             val idResult = shell.newJob().add("id").to(idOut, idErr).exec()
             val uidLine = idOut.joinToString("\n").trim()
             if (!idResult.isSuccess || !UID_ZERO_REGEX.containsMatchIn(uidLine)) {
+                VexelLogManager.warn(TAG, "probeRoot bukan uid=0: $uidLine")
                 return RootProbe(
                     granted = false,
                     uidLine = uidLine,
@@ -72,6 +77,7 @@ class RootShell(private val verbose: Boolean = false) {
             } else {
                 "uid=0 terverifikasi"
             }
+            VexelLogManager.event(TAG, "probeRoot sukses: $detail")
 
             return RootProbe(
                 granted = true,
@@ -120,7 +126,7 @@ class RootShell(private val verbose: Boolean = false) {
         }
     }
 
-    /** Baca satu node sysfs/proc yang lolos NodeValidator. */
+    /** Baca satu node sysfs/proc yang lolos NodeValidator (timeout ketat 2 detik untuk poll). */
     fun readNode(path: String): String {
         if (!NodeValidator.isPathValid(path)) {
             return ""
@@ -129,10 +135,11 @@ class RootShell(private val verbose: Boolean = false) {
         return try {
             val out = mutableListOf<String>()
             val err = mutableListOf<String>()
-            val result = Shell.cmd("cat $quoted").to(out, err).exec()
+            val result = Shell.cmd("cat $quoted").to(out, err).enqueue().get(2L, TimeUnit.SECONDS)
             if (result.isSuccess) out.joinToString("\n").trim() else ""
         } catch (e: Exception) {
             Log.w(TAG, "readNode failed for $path", e)
+            VexelLogManager.warn(TAG, "readNode timeout/gagal: $path", e)
             ""
         }
     }
@@ -175,7 +182,7 @@ class RootShell(private val verbose: Boolean = false) {
         }
     }
 
-    /** Eksekusi skrip internal tepercaya (hanya dipanggil MemoryTuning). */
+    /** Eksekusi skrip internal tepercaya (hanya dipanggil MemoryTuning / PowerStats). */
     fun runTrustedBatch(script: String): String? {
         if (!isRootAvailable()) return null
         if (script.contains('\u0000')) return null
@@ -186,6 +193,24 @@ class RootShell(private val verbose: Boolean = false) {
             if (result.isSuccess || out.isNotEmpty()) out.joinToString("\n") else null
         } catch (e: Exception) {
             Log.w(TAG, "runTrustedBatch failed", e)
+            VexelLogManager.warn(TAG, "runTrustedBatch gagal", e)
+            null
+        }
+    }
+
+    /** Eksekusi skrip dengan batas timeout ketat (<= 3 detik untuk poll/backfill). */
+    fun runTrustedBatchWithTimeout(script: String, timeoutSeconds: Long): String? {
+        if (!isRootAvailable()) return null
+        if (script.contains('\u0000')) return null
+        return try {
+            val out = mutableListOf<String>()
+            val err = mutableListOf<String>()
+            val result = Shell.cmd(script).to(out, err).enqueue().let { future ->
+                future.get(timeoutSeconds.coerceIn(1L, 10L), TimeUnit.SECONDS)
+            }
+            if (result.isSuccess || out.isNotEmpty()) out.joinToString("\n") else null
+        } catch (e: Exception) {
+            VexelLogManager.warn(TAG, "runTrustedBatchWithTimeout(${timeoutSeconds}s) gagal", e)
             null
         }
     }

@@ -11,6 +11,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.pikoforge.vexel.BuildConfig
+import com.pikoforge.vexel.core.logging.VexelLogManager
 import com.pikoforge.vexel.daemon.IVexelDaemonService
 import com.pikoforge.vexel.daemon.VexelDaemonService
 import rikka.shizuku.Shizuku
@@ -70,6 +71,7 @@ class ShizukuBridge(private val context: Context) {
 
     private fun updateStatus(status: ShizukuConnectionStatus) {
         connectionStatus = status
+        VexelLogManager.event(TAG, "Status Shizuku: ${status::class.java.simpleName}")
         statusListeners.forEach { it(status) }
     }
 
@@ -165,6 +167,7 @@ class ShizukuBridge(private val context: Context) {
             Shizuku.bindUserService(args, connection)
             updateStatus(ShizukuConnectionStatus.Binding)
         } catch (e: Exception) {
+            VexelLogManager.warn(TAG, "bindUserService Shizuku gagal", e)
             updateStatus(ShizukuConnectionStatus.Error(e.message ?: "bind_failed"))
         }
     }
