@@ -164,7 +164,7 @@ fun UtilitasScreen(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                VexelLogManager.warn("Utilitas", "Gagal memuat daftar aplikasi launcher", e)
+                VexelLogManager.warn("Utilitas", "Failed to load launcher apps", e)
                 appsError = e.message ?: "Error"
             } finally {
                 appsLoading = false
@@ -247,7 +247,7 @@ fun UtilitasScreen(
                 Spacer(Modifier.width(12.dp))
                 Button(
                     onClick = {
-                        VexelLogManager.event("Utilitas", "Membuka pemilih game")
+                        VexelLogManager.event("Utilitas", "Opened game picker")
                         showAppPicker = true
                     },
                     shape = CircleShape,
@@ -380,7 +380,7 @@ fun UtilitasScreen(
                 scope.launch {
                     profilerConfigStore.saveGovernorCpu(v)
                     profilerConfig = profilerConfig.copy(governorCpu = v, updatedAtMs = System.currentTimeMillis())
-                    VexelLogManager.event("Utilitas", "Profil governor CPU disimpan: ${v ?: "SYSTEM"}")
+                    VexelLogManager.event("Utilitas", "Saved CPU governor profile: ${v ?: "SYSTEM"}")
                     showToast("${pick}")
                 }
             },
@@ -399,7 +399,7 @@ fun UtilitasScreen(
                 scope.launch {
                     profilerConfigStore.saveIoScheduler(v)
                     profilerConfig = profilerConfig.copy(ioScheduler = v, updatedAtMs = System.currentTimeMillis())
-                    VexelLogManager.event("Utilitas", "Profil I/O scheduler disimpan: ${v ?: "SYSTEM"}")
+                    VexelLogManager.event("Utilitas", "Saved I/O scheduler profile: ${v ?: "SYSTEM"}")
                     showToast("${pick}")
                 }
             },

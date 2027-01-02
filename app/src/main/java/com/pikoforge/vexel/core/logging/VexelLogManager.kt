@@ -279,7 +279,7 @@ object VexelLogManager {
             appendLine()
             appendLine("[RUNTIME]")
             appendLine("Timestamp: ${isoStamp(ts)}")
-            appendLine("Thread: ${thread.name} (id=${thread.id}, main=$isMain)")
+            appendLine("Thread: ${thread.name} (id=${threadIdCompat(thread)}, main=$isMain)")
             appendLine("JavaHeap: ${String.format(Locale.US, "%.1f", heapUsedMb)} / ${String.format(Locale.US, "%.1f", heapMaxMb)} MB")
             appendLine("MemoryCached: ${meta.memInfoSummary}")
             appendLine()
@@ -301,6 +301,15 @@ object VexelLogManager {
             }
         }
         return clampUtf8Bytes(full, MAX_CRASH_BYTES)
+    }
+
+    private fun threadIdCompat(thread: Thread): Long {
+        return if (Build.VERSION.SDK_INT >= 36) {
+            thread.threadId()
+        } else {
+            @Suppress("DEPRECATION")
+            thread.id
+        }
     }
 
     private fun buildCauseChain(root: Throwable): List<String> {

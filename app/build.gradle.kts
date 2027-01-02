@@ -1,16 +1,15 @@
 @file:Suppress("UnstableApiUsage")
 
+import java.io.File
+
 plugins {
     alias(libs.plugins.agp.app)
-    alias(libs.plugins.kotlin)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.compose.compiler)
-    alias(libs.plugins.lsplugin.apksign)
-    id("kotlin-parcelize")
 }
 
-val managerVersionCode: Int by rootProject.extra
-val managerVersionName: String by rootProject.extra
+val managerVersionCode = rootProject.extra.get("managerVersionCode") as Int
+val managerVersionName = rootProject.extra.get("managerVersionName") as String
 
 val ksFileProp = project.findProperty("KEYSTORE_FILE")?.toString() ?: System.getenv("KEYSTORE_FILE")
 val ksPassProp = project.findProperty("KEYSTORE_PASSWORD")?.toString() ?: System.getenv("KEYSTORE_PASSWORD")
@@ -21,18 +20,22 @@ val hasReleaseSigning = !ksFileProp.isNullOrBlank() &&
     !kAliasProp.isNullOrBlank() &&
     !kPassProp.isNullOrBlank()
 
-apksign {
-    storeFileProperty = "KEYSTORE_FILE"
-    storePasswordProperty = "KEYSTORE_PASSWORD"
-    keyAliasProperty = "KEY_ALIAS"
-    keyPasswordProperty = "KEY_PASSWORD"
-}
-
 android {
     namespace = "com.pikoforge.vexel"
+    compileSdk = 37
+    buildToolsVersion = "37.0.0"
+    ndkVersion = libs.versions.ndk.get()
 
     defaultConfig {
         applicationId = "com.pikoforge.vexel"
+        minSdk = 26
+        targetSdk = 37
+        versionCode = managerVersionCode
+        versionName = managerVersionName
+
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
 
         externalNativeBuild {
             cmake {
@@ -41,13 +44,28 @@ android {
         }
     }
 
+    lint {
+        abortOnError = true
+        checkReleaseBuilds = false
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
+    }
+
     signingConfigs {
         create("release") {
             if (hasReleaseSigning) {
-                storeFile = project.file(ksFileProp!!)
+                val ksPath = ksFileProp!!
+                val resolvedKs = project.file(ksPath)
+                storeFile = if (resolvedKs.exists()) resolvedKs else rootProject.file(ksPath)
                 storePassword = ksPassProp
                 keyAlias = kAliasProp
                 keyPassword = kPassProp
+                enableV1Signing = false
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }
@@ -73,12 +91,6 @@ android {
         prefab = false
     }
 
-    kotlin {
-        compilerOptions {
-            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
-        }
-    }
-
     packaging {
         jniLibs {
             useLegacyPackaging = true
@@ -90,27 +102,46 @@ android {
         }
     }
 
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
         }
     }
 
-    applicationVariants.all {
-        outputs.forEach {
-            val output = it as com.android.build.gradle.internal.api.BaseVariantOutputImpl
-            output.outputFileName = "Vexel_${managerVersionName}_${managerVersionCode}-$name.apk"
-        }
-    }
-
-    dependenciesInfo {
-        includeInApk = false
-        includeInBundle = false
-    }
-
     bundle {
         language {
             enableSplit = false
+        }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val capName = variant.name.replaceFirstChar { it.uppercase() }
+        val apkDir = layout.buildDirectory.dir("outputs/apk/${variant.name}")
+        val targetName = "Vexel_${managerVersionName}_${managerVersionCode}-${variant.name}.apk"
+        tasks.matching { it.name == "package$capName" }.configureEach {
+            doLast {
+                val dir = apkDir.get().asFile
+                dir.listFiles()?.forEach { file ->
+                    if (file.isFile && file.extension == "apk" && !file.name.endsWith("-unsigned.apk") && file.name != targetName) {
+                        val dest = File(dir, targetName)
+                        if (dest.exists()) dest.delete()
+                        file.renameTo(dest)
+                    }
+                }
+            }
         }
     }
 }

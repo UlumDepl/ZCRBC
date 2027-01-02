@@ -283,7 +283,7 @@ fun VexelCpuCoreBar(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = "${"%.0f".format(percent)}%",
+                    text = "${String.format(java.util.Locale.US, "%.0f", percent)}%",
                     style = MaterialTheme.typography.labelSmall.tabular(),
                     fontWeight = FontWeight.SemiBold,
                     color = barColor
@@ -472,7 +472,7 @@ fun VexelBlurredDialog(
  * Dialog progres saat menjalankan perintah Root/Shizuku atau menerapkan preset.
  */
 @Composable
-fun VexelLoadingDialog(message: String = "Memproses...") {
+fun VexelLoadingDialog(message: String = "Processing...") {
     val palette = LocalVexelPalette.current
     Dialog(
         onDismissRequest = { /* modal blocking selama operasi berlangsung */ },

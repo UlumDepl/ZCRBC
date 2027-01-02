@@ -153,8 +153,8 @@ fun OnboardingScreen(
         ) {
             OnboardingModeRow(
                 icon = Icons.Rounded.Devices,
-                title = "Dasar",
-                badge = "Tanpa Izin",
+                title = "Basic",
+                badge = "No Root",
                 description = basicDesc,
                 loading = busyMode == PrivilegeMode.BASIC,
                 enabled = busyMode == null,
@@ -174,7 +174,7 @@ fun OnboardingScreen(
             OnboardingModeRow(
                 icon = Icons.Rounded.AdminPanelSettings,
                 title = "Root",
-                badge = "Penuh",
+                badge = "Full",
                 description = rootDesc,
                 loading = busyMode == PrivilegeMode.ROOT && !showRisk,
                 enabled = busyMode == null,
@@ -214,7 +214,7 @@ fun OnboardingScreen(
                         modifier = Modifier.weight(1f)
                     )
                     TextButton(onClick = { inlineError = null }) {
-                        Text(text = "Tutup", color = palette.primaryText)
+                        Text(text = "Close", color = palette.primaryText)
                     }
                 }
             }

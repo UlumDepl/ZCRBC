@@ -28,6 +28,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Icon
@@ -63,14 +65,21 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pikoforge.vexel.R
 import com.pikoforge.vexel.VexelApplication
 import com.pikoforge.vexel.core.logging.VexelLogManager
+import com.pikoforge.vexel.core.memory.MemoryTuningController
+import com.pikoforge.vexel.core.capability.CapabilityRepository
+import com.pikoforge.vexel.core.telemetry.TelemetryRepository
+import com.pikoforge.vexel.core.RootShell
+import com.pikoforge.vexel.core.ShizukuBridge
 import com.pikoforge.vexel.data.SettingsStore
 import com.pikoforge.vexel.ui.components.VexelToastPill
 import com.pikoforge.vexel.ui.monitor.MonitorViewModel
+import com.pikoforge.vexel.ui.screen.MemoryControlScreen
 import com.pikoforge.vexel.ui.screen.MonitorScreen
 import com.pikoforge.vexel.ui.screen.OnboardingScreen
 import com.pikoforge.vexel.ui.screen.OtomatisasiScreen
 import com.pikoforge.vexel.ui.screen.PengaturanScreen
 import com.pikoforge.vexel.ui.screen.PowerStatsScreen
+import com.pikoforge.vexel.ui.screen.StorageDetailScreen
 import com.pikoforge.vexel.ui.screen.UtilitasScreen
 import com.pikoforge.vexel.ui.splash.SplashState
 import com.pikoforge.vexel.ui.splash.VexelSplashOverlay
@@ -94,6 +103,20 @@ sealed class VexelDestination(
         val all: List<VexelDestination> = listOf(Monitor, Utilitas, Otomatisasi, Pengaturan)
     }
 }
+
+data class MemoryControlRoute(
+    val memoryTuningController: MemoryTuningController,
+    val capabilityRepository: CapabilityRepository,
+    val onDismiss: () -> Unit
+) : VexelDestination("memory_control", R.string.memory_tuning_title, Icons.Rounded.Memory)
+
+data class StorageDetailRoute(
+    val telemetryRepository: TelemetryRepository,
+    val capabilityRepository: CapabilityRepository,
+    val rootShell: RootShell,
+    val shizukuBridge: ShizukuBridge,
+    val onDismiss: () -> Unit
+) : VexelDestination("storage_detail", R.string.detail_storage_title, Icons.Rounded.SdStorage)
 
 val LocalVexelToast = compositionLocalOf<(String) -> Unit> { {} }
 
@@ -128,7 +151,7 @@ fun AppNavigation(
                     app.settings.setOnboardingComplete(true)
                     app.privilegeManager.refresh()
                     app.capabilityRepository.refresh()
-                    VexelLogManager.event("Onboarding", "Selesai memilih mode akses ${mode.name}")
+                    VexelLogManager.event("Onboarding", "Selected access mode ${mode.name}")
                 }
             } else {
                 // Single lifecycle-aware ViewModel owner for Monitor polling
@@ -168,10 +191,14 @@ fun AppNavigation(
                 val pagerState = rememberPagerState(initialPage = 0, pageCount = { destinations.size })
                 val scope = rememberCoroutineScope()
                 var showPowerStats by remember { mutableStateOf(false) }
+                var showMemoryControl by remember { mutableStateOf(false) }
+                var showStorageDetail by remember { mutableStateOf(false) }
                 val latestBattery by monitorViewModel.battery.collectAsState()
 
-                BackHandler(enabled = showPowerStats) {
+                BackHandler(enabled = showPowerStats || showMemoryControl || showStorageDetail) {
                     showPowerStats = false
+                    showMemoryControl = false
+                    showStorageDetail = false
                 }
 
                 Box(modifier = Modifier.fillMaxSize()) {
@@ -187,7 +214,9 @@ fun AppNavigation(
                                 capabilityRepository = app.capabilityRepository,
                                 powerActionController = app.powerActionController,
                                 settings = app.settings,
-                                onOpenPowerStats = { showPowerStats = true }
+                                onOpenPowerStats = { showPowerStats = true },
+                                onOpenMemoryControl = { showMemoryControl = true },
+                                onOpenStorageDetail = { showStorageDetail = true }
                             )
                             VexelDestination.Utilitas -> UtilitasScreen(
                                 settings = app.settings,
@@ -201,6 +230,7 @@ fun AppNavigation(
                                 settings = app.settings,
                                 onLanguageSelected = onLanguageSelected
                             )
+                            is MemoryControlRoute, is StorageDetailRoute -> Unit
                         }
                     }
 
@@ -209,7 +239,7 @@ fun AppNavigation(
                         destinations = destinations,
                         currentPage = pagerState.currentPage,
                         onSelectPage = { index ->
-                            VexelLogManager.event("Nav", "Pindah ke tab ${destinations[index].route}")
+                            VexelLogManager.event("Nav", "Switched to tab ${destinations[index].route}")
                             scope.launch { pagerState.animateScrollToPage(index) }
                         },
                         modifier = Modifier
@@ -228,6 +258,34 @@ fun AppNavigation(
                             powerStatsStore = app.powerStatsStore,
                             battery = latestBattery,
                             onBack = { showPowerStats = false }
+                        )
+                    }
+
+                    // Route Kontrol Memori (halaman penuh, non-tab)
+                    AnimatedVisibility(
+                        visible = showMemoryControl,
+                        enter = fadeIn(tween(180)),
+                        exit = fadeOut(tween(160))
+                    ) {
+                        MemoryControlScreen(
+                            memoryTuningController = app.memoryTuningController,
+                            capabilityRepository = app.capabilityRepository,
+                            onDismiss = { showMemoryControl = false }
+                        )
+                    }
+
+                    // Route Detail Penyimpanan (halaman penuh, non-tab)
+                    AnimatedVisibility(
+                        visible = showStorageDetail,
+                        enter = fadeIn(tween(180)),
+                        exit = fadeOut(tween(160))
+                    ) {
+                        StorageDetailScreen(
+                            telemetryRepository = app.telemetryRepository,
+                            capabilityRepository = app.capabilityRepository,
+                            rootShell = app.rootShell,
+                            shizukuBridge = app.shizukuBridge,
+                            onDismiss = { showStorageDetail = false }
                         )
                     }
                 }

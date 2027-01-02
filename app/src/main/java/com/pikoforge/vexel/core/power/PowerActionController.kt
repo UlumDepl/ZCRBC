@@ -1,8 +1,10 @@
 package com.pikoforge.vexel.core.power
 
 import com.pikoforge.vexel.core.RootShell
+import com.pikoforge.vexel.core.ShizukuBridge
 import com.pikoforge.vexel.core.TweakResult
 import com.pikoforge.vexel.core.capability.CapabilityRepository
+import com.pikoforge.vexel.core.capability.WorkingMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -10,80 +12,113 @@ enum class PowerAction(
     val label: String,
     val description: String,
     val command: String,
-    val requiresFastboot: Boolean = false,
-    val requiresSoftReboot: Boolean = false
+    val daemonKey: String
 ) {
     SHUTDOWN(
-        label = "Mati Daya",
-        description = "Mematikan perangkat secara penuh.",
-        command = "svc power shutdown"
+        label = "Shutdown",
+        description = "Turn off the device completely.",
+        command = "svc power shutdown",
+        daemonKey = "power_shutdown"
     ),
     REBOOT(
-        label = "Mulai Ulang Sistem",
-        description = "Memulai ulang sistem Android normal.",
-        command = "svc power reboot"
+        label = "Reboot",
+        description = "Restart Android normally.",
+        command = "svc power reboot",
+        daemonKey = "power_reboot"
+    ),
+    HOT_REBOOT(
+        label = "Hot Reboot",
+        description = "Restart Android framework without rebooting the kernel.",
+        command = "setprop ctl.restart zygote",
+        daemonKey = "power_soft_reboot"
     ),
     RECOVERY(
-        label = "Mulai Ulang ke Recovery",
-        description = "Masuk ke mode pemulihan perangkat.",
-        command = "svc power reboot recovery"
+        label = "Recovery",
+        description = "Reboot into recovery mode.",
+        command = "svc power reboot recovery",
+        daemonKey = "power_reboot_recovery"
     ),
-    BOOTLOADER(
-        label = "Mulai Ulang ke Bootloader",
-        description = "Masuk ke antarmuka bootloader.",
-        command = "svc power reboot bootloader"
+    FASTBOOT_BOOTLOADER(
+        label = "Fastboot / Bootloader",
+        description = "Reboot into fastboot or bootloader mode.",
+        command = "svc power reboot bootloader",
+        daemonKey = "power_reboot_bootloader"
     ),
-    FASTBOOT(
-        label = "Mulai Ulang ke Fastboot",
-        description = "Masuk ke mode fastbootd perangkat.",
-        command = "reboot fastboot",
-        requiresFastboot = true
-    ),
-    SOFT_REBOOT(
-        label = "Soft Reboot",
-        description = "Memulai ulang framework tanpa mematikan kernel.",
-        command = "setprop ctl.restart zygote",
-        requiresSoftReboot = true
+    EDL(
+        label = "9008 · EDL",
+        description = "Reboot into Qualcomm Emergency Download mode.",
+        command = "reboot edl",
+        daemonKey = "power_reboot_edl"
     )
 }
 
-sealed class PowerActionResult {
-    data object Executed : PowerActionResult()
-    data class Denied(val reason: String) : PowerActionResult()
-    data class Failed(val reason: String) : PowerActionResult()
-}
-
 /**
- * Pengendali aksi daya berbasis allowlist eksplisit dan verifikasi kapabilitas.
- * Tidak pernah merangkai input teks bebas ke perintah shell.
+ * Multi-privilege power controller backed by explicit allowlists and returning [TweakResult].
+ * UI maps Unsupported / PermissionDenied / RootUnavailable uniformly to Toast("not support!").
  */
 class PowerActionController(
     private val rootShell: RootShell,
+    private val shizukuBridge: ShizukuBridge,
     private val capabilityRepository: CapabilityRepository
 ) {
-    fun availableActions(): List<PowerAction> {
+    fun availableActions(): List<PowerAction> = PowerAction.entries
+
+    suspend fun execute(action: PowerAction): TweakResult = withContext(Dispatchers.IO) {
         val caps = capabilityRepository.current
-        return PowerAction.entries.filter { action ->
-            when {
-                action.requiresFastboot -> caps.supportsFastboot
-                action.requiresSoftReboot -> caps.supportsSoftReboot
-                else -> true
+        when (caps.workingMode) {
+            WorkingMode.BASIC -> TweakResult.RootUnavailable
+
+            WorkingMode.ROOT_SU -> {
+                if (action == PowerAction.EDL && !caps.isQualcomm) {
+                    return@withContext TweakResult.Unsupported("power", "EDL requires Qualcomm chipset")
+                }
+                val cmd = if (action == PowerAction.FASTBOOT_BOOTLOADER && caps.supportsFastboot) {
+                    "reboot fastboot"
+                } else {
+                    action.command
+                }
+                rootShell.executeAllowlistedPowerCommand(cmd)
+            }
+
+            WorkingMode.SHIZUKU_ROOT -> {
+                if (action == PowerAction.EDL && !caps.isQualcomm) {
+                    return@withContext TweakResult.Unsupported("power", "EDL requires Qualcomm chipset")
+                }
+                val key = if (action == PowerAction.FASTBOOT_BOOTLOADER && caps.supportsFastboot) {
+                    "power_reboot_fastboot"
+                } else {
+                    action.daemonKey
+                }
+                runDaemonPowerSuspend(key)
+            }
+
+            WorkingMode.SHIZUKU_ADB -> when (action) {
+                PowerAction.EDL -> TweakResult.Unsupported("power", "EDL requires UID 0")
+                PowerAction.HOT_REBOOT -> {
+                    if (!caps.supportsUserspaceReboot) {
+                        TweakResult.Unsupported("power", "Userspace reboot unsupported")
+                    } else {
+                        runDaemonPowerSuspend("power_reboot_userspace")
+                    }
+                }
+                PowerAction.FASTBOOT_BOOTLOADER -> {
+                    val key = if (caps.supportsFastboot) "power_reboot_fastboot" else "power_reboot_bootloader"
+                    runDaemonPowerSuspend(key)
+                }
+                PowerAction.SHUTDOWN,
+                PowerAction.REBOOT,
+                PowerAction.RECOVERY -> runDaemonPowerSuspend(action.daemonKey)
             }
         }
     }
 
-    suspend fun execute(action: PowerAction): PowerActionResult = withContext(Dispatchers.IO) {
-        val caps = capabilityRepository.current
-        if (!caps.canExecutePower) {
-            return@withContext PowerActionResult.Denied("Aksi daya memerlukan akses sistem Root.")
-        }
-        when (val res = rootShell.executeAllowlistedPowerCommand(action.command)) {
-            is TweakResult.Success -> PowerActionResult.Executed
-            is TweakResult.PermissionDenied -> PowerActionResult.Denied("Izin sistem ditolak.")
-            TweakResult.RootUnavailable -> PowerActionResult.Denied("Akses Root tidak tersedia.")
-            is TweakResult.Unsupported -> PowerActionResult.Failed(res.reason)
-            is TweakResult.InvalidValue -> PowerActionResult.Failed(res.reason)
-            is TweakResult.IoError -> PowerActionResult.Failed(res.message)
+    private suspend fun runDaemonPowerSuspend(daemonKey: String): TweakResult {
+        val resp = shizukuBridge.runAllowedDaemonCommandSuspend(daemonKey, "ok", 3_000L)
+            ?: return TweakResult.RootUnavailable
+        return if (resp.startsWith("error=")) {
+            TweakResult.PermissionDenied(daemonKey)
+        } else {
+            TweakResult.Success("Done")
         }
     }
 }

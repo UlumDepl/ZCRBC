@@ -4,16 +4,21 @@ import android.app.AppOpsManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Process
+import android.os.SystemClock
 import com.pikoforge.vexel.core.RootShell
 import com.pikoforge.vexel.core.ShizukuBridge
 import com.pikoforge.vexel.core.capability.CapabilityLevel
 import com.pikoforge.vexel.core.capability.CapabilityRepository
+import com.pikoforge.vexel.core.capability.WorkingMode
 import com.pikoforge.vexel.core.logging.VexelLogManager
 import com.pikoforge.vexel.core.telemetry.BatterySnapshot
+import com.pikoforge.vexel.service.PowerStatsService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +30,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Locale
+import kotlin.math.abs
 
 enum class PowerFilter {
     ALL, DISCHARGING, CHARGING
@@ -89,8 +96,33 @@ class PowerStatsStore(
     private var lastSavedCharging: Boolean? = null
     private var backfillAttempted = false
 
+    @Volatile
+    private var lastAccessibilityPkg: String? = null
+
+    @Volatile
+    private var lastChargingFlagForAvg: Boolean? = null
+
+    private val avgPowerWindow = ArrayDeque<Double>(120)
+
     private val _summaryFlow = MutableStateFlow(PowerStatsSummary())
     val summaryFlow: StateFlow<PowerStatsSummary> = _summaryFlow.asStateFlow()
+
+    private val _bgLoggingEnabled = MutableStateFlow(false)
+    val bgLoggingEnabledFlow: StateFlow<Boolean> = _bgLoggingEnabled.asStateFlow()
+
+    fun onAccessibilityForegroundPackage(pkg: String) {
+        if (pkg.isNotBlank() && pkg != context.packageName) {
+            lastAccessibilityPkg = pkg
+        }
+    }
+
+    private fun normalizeCurrentMa(rawNow: Long): Double? {
+        if (rawNow == Long.MIN_VALUE || rawNow == Int.MIN_VALUE.toLong() || rawNow == 0L) {
+            return null
+        }
+        val absRaw = abs(rawNow.toDouble())
+        return if (absRaw > 20_000.0) absRaw / 1000.0 else absRaw
+    }
 
     private fun sessionFile(): File {
         val dir = File(context.filesDir, DIR_NAME).apply { if (!exists()) mkdirs() }
@@ -100,23 +132,14 @@ class PowerStatsStore(
     fun hasUsageStatsPermission(): Boolean {
         return try {
             val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
-            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                appOps.unsafeCheckOpNoThrow(
-                    AppOpsManager.OPSTR_GET_USAGE_STATS,
-                    Process.myUid(),
-                    context.packageName
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                appOps.checkOpNoThrow(
-                    AppOpsManager.OPSTR_GET_USAGE_STATS,
-                    Process.myUid(),
-                    context.packageName
-                )
-            }
+            val mode = appOps.checkOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                Process.myUid(),
+                context.packageName
+            )
             mode == AppOpsManager.MODE_ALLOWED
         } catch (e: Exception) {
-            VexelLogManager.warn(TAG, "Gagal mengecek izin usage_stats", e)
+            VexelLogManager.warn(TAG, "Failed to check usage_stats permission", e)
             false
         }
     }
@@ -144,14 +167,16 @@ class PowerStatsStore(
      */
     suspend fun recordSample(battery: BatterySnapshot) = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        val fgPkg = if (hasUsageStatsPermission()) queryCurrentForegroundPackage(now) else null
-        val wh = readBatteryWhRemaining(battery.voltageV)
+        val fgPkg = lastAccessibilityPkg
+            ?: if (hasUsageStatsPermission()) queryCurrentForegroundPackage(now) else null
+        val wh = battery.whRemaining ?: readBatteryWhRemaining(battery.voltageV)
+        val powerW = (battery.powerWatts ?: 0.0).coerceIn(0.0, 120.0)
         val sample = PowerSample(
             timestampMs = now,
             levelPercent = battery.levelPercent,
             temperatureC = battery.temperatureC,
             voltageV = battery.voltageV,
-            powerWatts = battery.powerWatts ?: 0.0,
+            powerWatts = powerW,
             isCharging = battery.isCharging,
             whRemaining = wh,
             foregroundPackage = fgPkg
@@ -159,6 +184,14 @@ class PowerStatsStore(
 
         var persisted = false
         mutex.withLock {
+            if (lastChargingFlagForAvg != battery.isCharging) {
+                avgPowerWindow.clear()
+                lastChargingFlagForAvg = battery.isCharging
+            }
+            if (powerW >= 0.05) {
+                if (avgPowerWindow.size >= 120) avgPowerWindow.removeFirst()
+                avgPowerWindow.addLast(powerW)
+            }
             ensureLoadedLocked()
             val shouldPersist = lastWriteMs == 0L ||
                 (now - lastWriteMs) >= WRITE_THROTTLE_MS ||
@@ -223,18 +256,20 @@ class PowerStatsStore(
 
         val lastSample = samplesSnapshot.lastOrNull()
         val usedDuration = computeActiveDischargingMs(samplesSnapshot)
-        val avgWatts = samplesSnapshot
+        val isCharging = latestBattery?.isCharging ?: lastSample?.isCharging ?: false
+        val avgWatts = mutex.withLock {
+            avgPowerWindow.takeIf { it.isNotEmpty() }?.average()
+        } ?: samplesSnapshot
+            .filter { it.isCharging == isCharging && it.powerWatts >= 0.05 }
             .map { it.powerWatts }
-            .filter { it >= 0.05 }
             .takeIf { it.isNotEmpty() }
             ?.average()
 
-        val wh = latestBattery?.let { readBatteryWhRemaining(it.voltageV) } ?: lastSample?.whRemaining
-        val isCharging = latestBattery?.isCharging ?: lastSample?.isCharging ?: false
+        val wh = latestBattery?.let { it.whRemaining ?: readBatteryWhRemaining(it.voltageV) } ?: lastSample?.whRemaining
         val estMin = when {
             isCharging -> null
             latestBattery?.estimatedMinutesRemaining != null -> latestBattery.estimatedMinutesRemaining
-            wh != null && avgWatts != null && avgWatts >= 0.1 -> ((wh / avgWatts) * 60.0).toInt().coerceIn(1, 72 * 60)
+            wh != null && avgWatts != null && avgWatts >= 0.15 -> ((wh / avgWatts) * 60.0).toInt().coerceIn(1, 72 * 60)
             else -> null
         }
 
@@ -243,7 +278,7 @@ class PowerStatsStore(
             latestLevel = latestBattery?.levelPercent ?: lastSample?.levelPercent ?: 0,
             latestTempC = latestBattery?.temperatureC ?: lastSample?.temperatureC ?: 0.0,
             latestVoltageV = latestBattery?.voltageV ?: lastSample?.voltageV ?: 0.0,
-            latestStatusLabel = latestBattery?.statusLabel ?: if (isCharging) "Mengisi" else "Menguras",
+            latestStatusLabel = latestBattery?.statusLabel ?: if (isCharging) "Charging" else "Discharging",
             latestWhRemaining = wh,
             avgPowerWatts = avgWatts,
             usedDurationMs = usedDuration,
@@ -270,25 +305,47 @@ class PowerStatsStore(
     private fun buildAppScenes(samples: List<PowerSample>): List<AppPowerScene> {
         val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return emptyList()
         val now = System.currentTimeMillis()
-        val windowStart = (samples.firstOrNull()?.timestampMs ?: (now - 24 * 3600_000L))
-            .coerceAtLeast(now - 48 * 3600_000L)
+        val sessionStart = samples.firstOrNull()?.timestampMs ?: (now - 24 * 3600_000L)
+        val windowStart = sessionStart.coerceAtLeast(now - 48 * 3600_000L)
 
+        // Accumulate foreground duration strictly inside [windowStart, now] so durations match "Used"
         val durations = LinkedHashMap<String, Long>()
         try {
-            val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, windowStart, now).orEmpty()
-            for (u in stats) {
-                val pkg = u.packageName ?: continue
-                if (pkg == context.packageName) continue
-                val fg = u.totalTimeInForeground
-                if (fg > 0L) {
-                    durations[pkg] = (durations[pkg] ?: 0L) + fg
+            val events = usm.queryEvents(windowStart, now)
+            val ev = UsageEvents.Event()
+            var activePkg: String? = null
+            var activeSinceMs = 0L
+            while (events.hasNextEvent()) {
+                events.getNextEvent(ev)
+                val pkg = ev.packageName ?: continue
+                @Suppress("DEPRECATION")
+                val isResume = ev.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
+                    ev.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
+                @Suppress("DEPRECATION")
+                val isPause = ev.eventType == UsageEvents.Event.ACTIVITY_PAUSED ||
+                    ev.eventType == UsageEvents.Event.MOVE_TO_BACKGROUND
+                if (isResume) {
+                    if (activePkg != null && activePkg != context.packageName && ev.timeStamp > activeSinceMs) {
+                        durations[activePkg] = (durations[activePkg] ?: 0L) + (ev.timeStamp - activeSinceMs)
+                    }
+                    activePkg = pkg
+                    activeSinceMs = ev.timeStamp
+                } else if (isPause && pkg == activePkg && ev.timeStamp > activeSinceMs) {
+                    if (pkg != context.packageName) {
+                        durations[pkg] = (durations[pkg] ?: 0L) + (ev.timeStamp - activeSinceMs)
+                    }
+                    activePkg = null
+                    activeSinceMs = 0L
                 }
             }
+            if (activePkg != null && activePkg != context.packageName && now > activeSinceMs) {
+                durations[activePkg] = (durations[activePkg] ?: 0L) + (now - activeSinceMs)
+            }
         } catch (e: SecurityException) {
-            VexelLogManager.warn(TAG, "Izin usage_stats tidak aktif saat queryUsageStats", e)
+            VexelLogManager.warn(TAG, "usage_stats permission unavailable during queryEvents", e)
             return emptyList()
         } catch (e: Exception) {
-            VexelLogManager.warn(TAG, "queryUsageStats gagal", e)
+            VexelLogManager.warn(TAG, "queryEvents failed", e)
         }
 
         val pm = context.packageManager
@@ -442,7 +499,7 @@ class PowerStatsStore(
                 rewriteSessionLocked()
             }
         } catch (e: Exception) {
-            VexelLogManager.warn(TAG, "Gagal membaca session.jsonl", e)
+            VexelLogManager.warn(TAG, "Failed to read session.jsonl", e)
         }
     }
 
@@ -453,7 +510,7 @@ class PowerStatsStore(
                 fos.flush()
             }
         } catch (e: Exception) {
-            VexelLogManager.error(TAG, "Gagal menulis sampel PowerStats", e)
+            VexelLogManager.error(TAG, "Failed to write PowerStats sample", e)
         }
     }
 
@@ -506,6 +563,133 @@ class PowerStatsStore(
             )
         } catch (_: Exception) {
             null
+        }
+    }
+
+    /** Check whether background logger is currently enabled. */
+    fun isBackgroundLoggingEnabled(): Boolean =
+        _bgLoggingEnabled.value || com.pikoforge.vexel.VexelApplication.instance.settings.isPowerLoggerEnabled()
+
+    /** Start event-driven background power logger without WakeLock or polling. */
+    suspend fun startBackgroundLogging(): Boolean = withContext(Dispatchers.IO) {
+        val started = PowerStatsService.start(context)
+        if (!started) {
+            _bgLoggingEnabled.value = false
+            com.pikoforge.vexel.VexelApplication.instance.settings.setPowerLoggerEnabled(false)
+            return@withContext false
+        }
+        _bgLoggingEnabled.value = true
+        com.pikoforge.vexel.VexelApplication.instance.settings.setPowerLoggerEnabled(true)
+        com.pikoforge.vexel.VexelApplication.instance.settings.setPowerLoggerBannerDismissed(true)
+        VexelLogManager.event(TAG, "Background power logger enabled")
+        try {
+            val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = (intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100).coerceAtLeast(1)
+            val pct = if (level >= 0) ((level * 100f) / scale.toFloat()).toInt().coerceIn(0, 100) else return@withContext true
+            val tempC = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)?.let { it / 10.0 } ?: 0.0
+            val voltageV = intent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)?.let { it / 1000.0 } ?: 0.0
+            val statusInt = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN) ?: BatteryManager.BATTERY_STATUS_UNKNOWN
+            val isCharging = statusInt == BatteryManager.BATTERY_STATUS_CHARGING
+            val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+            val rawNow = bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+            val currentMa = normalizeCurrentMa(rawNow)
+            val watts = if (currentMa != null && voltageV > 0.0) {
+                ((currentMa / 1000.0) * voltageV).coerceIn(0.0, 120.0)
+            } else null
+            val wh = readBatteryWhRemaining(voltageV)
+            val snap = BatterySnapshot(
+                levelPercent = pct,
+                temperatureC = tempC,
+                voltageV = voltageV,
+                currentMa = currentMa,
+                powerWatts = watts,
+                isCharging = isCharging,
+                statusLabel = when (statusInt) {
+                    BatteryManager.BATTERY_STATUS_CHARGING -> "Charging"
+                    BatteryManager.BATTERY_STATUS_FULL -> "Full"
+                    BatteryManager.BATTERY_STATUS_DISCHARGING -> "Discharging"
+                    BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "Standby"
+                    else -> "Unknown"
+                },
+                technology = "Li-ion",
+                whRemaining = wh,
+                estimatedMinutesRemaining = null
+            )
+            recordSample(snap)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            VexelLogManager.warn(TAG, "Failed to record initial logger sample", e)
+        }
+        true
+    }
+
+    /** Stop background power logger. */
+    suspend fun stopBackgroundLogging() = withContext(Dispatchers.IO) {
+        _bgLoggingEnabled.value = false
+        com.pikoforge.vexel.VexelApplication.instance.settings.setPowerLoggerEnabled(false)
+        try {
+            PowerStatsService.stop(context)
+        } catch (e: Exception) {
+            VexelLogManager.warn(TAG, "Failed to stop PowerStatsService", e)
+        }
+        VexelLogManager.event(TAG, "Background power logger stopped")
+    }
+
+    /** Called by PowerStatsService.onDestroy() when stopped from notification or OS. */
+    fun onServiceStopped() {
+        _bgLoggingEnabled.value = false
+        com.pikoforge.vexel.VexelApplication.instance.settings.setPowerLoggerEnabled(false)
+    }
+
+    /** Catat penanda batas sesi pengisian/cabut charger tanpa WakeLock atau polling. */
+    suspend fun recordPowerEvent(isCharging: Boolean) = withContext(Dispatchers.IO) {
+        try {
+            val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = (intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100).coerceAtLeast(1)
+            val pct = if (level >= 0) ((level * 100f) / scale.toFloat()).toInt().coerceIn(0, 100) else return@withContext
+            val tempC = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)?.let { it / 10.0 } ?: 0.0
+            val voltageV = intent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)?.let { it / 1000.0 } ?: 0.0
+            val tech = intent?.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY).orEmpty().ifBlank { "Li-ion" }
+            val statusInt = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN) ?: BatteryManager.BATTERY_STATUS_UNKNOWN
+            val isChargingNow = statusInt == BatteryManager.BATTERY_STATUS_CHARGING
+            val statusLabel = when (statusInt) {
+                BatteryManager.BATTERY_STATUS_CHARGING -> "Charging"
+                BatteryManager.BATTERY_STATUS_FULL -> "Full"
+                BatteryManager.BATTERY_STATUS_DISCHARGING -> "Discharging"
+                BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "Standby"
+                else -> "Unknown"
+            }
+
+            val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+            val rawNow = bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+            val currentMa = normalizeCurrentMa(rawNow)
+            val powerWatts = if (currentMa != null && voltageV > 0.0) {
+                ((currentMa / 1000.0) * voltageV).coerceIn(0.0, 120.0)
+            } else {
+                null
+            }
+            val wh = readBatteryWhRemaining(voltageV)
+
+            val snap = BatterySnapshot(
+                levelPercent = pct,
+                temperatureC = tempC,
+                voltageV = voltageV,
+                currentMa = currentMa,
+                powerWatts = powerWatts,
+                isCharging = isCharging,
+                statusLabel = statusLabel,
+                technology = tech,
+                whRemaining = wh,
+                estimatedMinutesRemaining = null
+            )
+            recordSample(snap)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            VexelLogManager.warn(TAG, "recordPowerEvent gagal", e)
         }
     }
 

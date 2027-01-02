@@ -314,7 +314,7 @@ fun PengaturanScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     logStats.lastCrashTimestampMs?.let { ts ->
-                        val dateText = SimpleDateFormat("dd MMM HH:mm", Locale.getDefault()).format(Date(ts))
+                        val dateText = SimpleDateFormat("dd MMM HH:mm", Locale.US).format(Date(ts))
                         Text(
                             text = stringResource(R.string.last_crash_label, dateText),
                             style = MaterialTheme.typography.labelSmall.tabular(),
@@ -332,7 +332,7 @@ fun PengaturanScreen(
                     checked = debugLogEnabled,
                     onCheckedChange = {
                         settings.setDebugLogEnabled(it)
-                        VexelLogManager.event("Settings", "Log debug enabled=$it")
+                        VexelLogManager.event("Settings", "Debug log enabled=$it")
                     },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
@@ -365,7 +365,7 @@ fun PengaturanScreen(
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                VexelLogManager.warn("Settings", "Salin log gagal", e)
+                                VexelLogManager.warn("Settings", "Failed to copy log", e)
                             }
                         }
                     },
@@ -396,7 +396,7 @@ fun PengaturanScreen(
                             } catch (_: ActivityNotFoundException) {
                                 showToast(noExportAppMsg)
                             } catch (e: Exception) {
-                                VexelLogManager.warn("Settings", "Ekspor log gagal", e)
+                                VexelLogManager.warn("Settings", "Failed to export log", e)
                                 showToast(noExportAppMsg)
                             }
                         }
@@ -455,7 +455,7 @@ fun PengaturanScreen(
                         clearDirContents(context.cacheDir)
                         clearDirContents(context.codeCacheDir)
                     }
-                    VexelLogManager.event("Settings", "Cache aplikasi dibersihkan")
+                    VexelLogManager.event("Settings", "App cache cleared")
                     refreshCacheSize()
                     showToast(cacheClearedMsg)
                 }

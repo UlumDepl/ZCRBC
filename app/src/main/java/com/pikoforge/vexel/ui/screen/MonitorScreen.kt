@@ -36,15 +36,20 @@ import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DeveloperMode
+import androidx.compose.material.icons.rounded.Healing
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -71,6 +76,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -92,7 +98,6 @@ import com.pikoforge.vexel.core.memory.MemoryOverviewSnapshot
 import com.pikoforge.vexel.core.memory.MemoryTuningController
 import com.pikoforge.vexel.core.power.PowerAction
 import com.pikoforge.vexel.core.power.PowerActionController
-import com.pikoforge.vexel.core.power.PowerActionResult
 import com.pikoforge.vexel.core.telemetry.AvailabilityStatus
 import com.pikoforge.vexel.core.telemetry.BatterySnapshot
 import com.pikoforge.vexel.core.telemetry.CpuClusterSnapshot
@@ -123,7 +128,7 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 private enum class MonitorSheet {
-    POWER, CPU, NETWORK, THERMAL, DISPLAY_GPU, MEMORY, STORAGE, DEVICE, ACCESS_STATUS
+    POWER, CPU, NETWORK, THERMAL, DISPLAY_GPU, DEVICE, ACCESS_STATUS
 }
 
 @Composable
@@ -133,7 +138,9 @@ fun MonitorScreen(
     capabilityRepository: CapabilityRepository,
     powerActionController: PowerActionController,
     settings: SettingsStore,
-    onOpenPowerStats: () -> Unit = {}
+    onOpenPowerStats: () -> Unit = {},
+    onOpenMemoryControl: () -> Unit = {},
+    onOpenStorageDetail: () -> Unit = {}
 ) {
     val caps by capabilityRepository.capabilitiesFlow.collectAsState()
     val cpuDetail by viewModel.cpuDetail.collectAsState()
@@ -201,7 +208,7 @@ fun MonitorScreen(
                             languageLabel = settings.getLanguageMode().name,
                             themeLabel = next.name
                         )
-                        VexelLogManager.event("Monitor", "Tema diubah ke ${next.name}")
+                        VexelLogManager.event("Monitor", "Theme changed to ${next.name}")
                     },
                     onLongClick = {
                         settings.setThemeMode(SettingsStore.ThemeMode.SYSTEM)
@@ -209,7 +216,7 @@ fun MonitorScreen(
                             languageLabel = settings.getLanguageMode().name,
                             themeLabel = SettingsStore.ThemeMode.SYSTEM.name
                         )
-                        VexelLogManager.event("Monitor", "Tema direset mengikuti sistem")
+                        VexelLogManager.event("Monitor", "Theme reset to follow system")
                         showToast(themeFollowMsg)
                     },
                     contentDescription = if (isDark) stringResource(R.string.theme_switch_light) else stringResource(R.string.theme_switch_dark)
@@ -255,7 +262,7 @@ fun MonitorScreen(
             BatteryTileCard(
                 battery = battery,
                 onClick = {
-                    VexelLogManager.event("Monitor", "Membuka Statistik Daya")
+                    VexelLogManager.event("Monitor", "Opening Power Stats")
                     onOpenPowerStats()
                 },
                 modifier = Modifier.weight(1f).fillMaxHeight()
@@ -293,12 +300,12 @@ fun MonitorScreen(
         ) {
             Memory3RingCard(
                 memory = memory,
-                onClick = { activeSheet = MonitorSheet.MEMORY },
+                onClick = onOpenMemoryControl,
                 modifier = Modifier.weight(1f).fillMaxHeight()
             )
             StorageRingCard(
                 storage = storage,
-                onClick = { activeSheet = MonitorSheet.STORAGE },
+                onClick = onOpenStorageDetail,
                 modifier = Modifier.weight(1f).fillMaxHeight()
             )
         }
@@ -318,7 +325,7 @@ fun MonitorScreen(
         Spacer(
             modifier = Modifier
                 .navigationBarsPadding()
-                .height(108.dp)
+                .height(96.dp)
         )
     }
 
@@ -327,7 +334,14 @@ fun MonitorScreen(
         MonitorSheet.POWER -> PowerSheet(
             actions = powerActionController.availableActions(),
             canExecute = caps.canExecutePower,
-            onPick = { act -> activeSheet = null; pendingPower = act },
+            onPick = { act ->
+                activeSheet = null
+                if (!caps.canExecutePower) {
+                    TweakResult.showNotSupportToast(context)
+                } else {
+                    pendingPower = act
+                }
+            },
             onDismiss = { activeSheet = null }
         )
         MonitorSheet.CPU -> CpuDetailBottomSheet(
@@ -350,26 +364,13 @@ fun MonitorScreen(
             reduceMotion = reduceMotion,
             onDismiss = { activeSheet = null }
         )
-        MonitorSheet.MEMORY -> MemoryTuningSheet(
-            memory = memory,
-            canTune = caps.canWriteVmTuning,
-            controller = memoryTuningController,
-            onRecheckRoot = { viewModel.recheckCapabilities() },
-            onRequestDropCache = { confirmDropCache = true },
-            onRefreshMemory = { viewModel.refreshMemoryNow() },
-            onToast = showToast,
-            onDismiss = { activeSheet = null }
-        )
-        MonitorSheet.STORAGE -> StorageDetailBottomSheet(
-            storage = storage,
-            onDismiss = { activeSheet = null }
-        )
         MonitorSheet.DEVICE -> DeviceDetailSheet(
             info = deviceInfo,
             onDismiss = { activeSheet = null }
         )
         MonitorSheet.ACCESS_STATUS -> AccessStatusDetailSheet(
             caps = caps,
+            procStatLiveOk = cpuDetail?.totalUtilization?.status == AvailabilityStatus.OK,
             onRecheck = { viewModel.recheckCapabilities() },
             onDismiss = { activeSheet = null }
         )
@@ -387,10 +388,11 @@ fun MonitorScreen(
             onConfirm = {
                 pendingPower = null
                 scope.launch {
-                    when (val res = powerActionController.execute(confirmPwr)) {
-                        PowerActionResult.Executed -> showToast("${confirmPwr.label} OK")
-                        is PowerActionResult.Denied -> showToast(res.reason)
-                        is PowerActionResult.Failed -> showToast(res.reason)
+                    val res = powerActionController.execute(confirmPwr)
+                    if (TweakResult.isUnsupported(res)) {
+                        TweakResult.showNotSupportToast(context)
+                    } else {
+                        showToast(TweakResult.toastMessageFor(res))
                     }
                 }
             }
@@ -414,13 +416,11 @@ fun MonitorScreen(
                 confirmDropCache = false
                 scope.launch {
                     val res = memoryTuningController.dropPageCache()
-                    showToast(
-                        when (res) {
-                            is TweakResult.Success -> res.message
-                            is TweakResult.IoError -> res.message
-                            else -> "Error"
-                        }
-                    )
+                    if (TweakResult.isUnsupported(res)) {
+                        TweakResult.showNotSupportToast(context)
+                    } else {
+                        showToast(TweakResult.toastMessageFor(res))
+                    }
                     viewModel.refreshMemoryNow()
                 }
             }
@@ -452,64 +452,79 @@ private fun CpuDualModeCard(
     val distinctCores = remember(detail?.cores) {
         detail?.cores?.distinctBy { it.coreId }?.sortedBy { it.coreId }.orEmpty()
     }
-
+    val freqScalePct: Int? = remember(distinctCores) {
+        val ratios = distinctCores.filter { it.isOnline }.mapNotNull { c ->
+            val cur = c.currentFreqKhz
+            val max = c.maxFreqKhz
+            val min = c.minFreqKhz ?: 0L
+            if (cur != null && max != null && max > min) {
+                ((cur - min).toDouble() / (max - min).coerceAtLeast(1L).toDouble()).coerceIn(0.0, 1.0)
+            } else null
+        }
+        if (ratios.isNotEmpty()) (ratios.average() * 100.0).toInt().coerceIn(0, 100) else null
+    }
+    // Sinkronkan angka persen header dengan titik terakhir buffer EMA gelombang
+    val syncedPct: Int? = when {
+        hasTrueLoad -> (history.lastOrNull()?.toInt() ?: totalUtil?.toInt())?.coerceIn(0, 100)
+        freqScalePct != null -> (history.lastOrNull()?.toInt() ?: freqScalePct).coerceIn(0, 100)
+        else -> null
+    }
     val headerValue = when {
         detail == null -> "--"
-        hasTrueLoad -> "${String.format(Locale.US, "%.0f", totalUtil)}%"
-        else -> stringResource(R.string.scale_freq_label)
+        syncedPct != null -> "$syncedPct%"
+        else -> "--%"
     }
 
-    // Clip card cleanly for edge-to-edge area waveform in Mode 2
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp)),
         shape = RoundedCornerShape(20.dp),
         color = palette.cardSurface,
         border = androidx.compose.foundation.BorderStroke(1.dp, palette.borderSubtle)
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
-            // Mode 2 background edge-to-edge area waveform
+            // Edge-to-edge purple filled area waveform behind the bottom frequency rows
             if (!isBars && history.size >= 2) {
                 CpuAreaWaveformBackground(
                     samples = history,
                     accentColor = palette.accentCpu,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(140.dp)
                         .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(104.dp)
                 )
             }
 
-            Column(modifier = Modifier.padding(14.dp)) {
-                // Header row with isolated 48x48dp overflow menu button
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = 16.dp,
+                        end = 10.dp,
+                        top = 10.dp,
+                        bottom = if (!isBars) 18.dp else 14.dp
+                    )
+            ) {
+                // Header row: ONLY "CPU Load: XX%" on left and 3-dot overflow menu on right
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isBars) {
-                                stringResource(R.string.cpu_status_title)
-                            } else {
-                                if (hasTrueLoad) {
-                                    stringResource(R.string.cpu_load_prefix, headerValue)
-                                } else {
-                                    stringResource(R.string.cpu_scale_prefix, stringResource(R.string.scale_freq_label))
-                                }
-                            },
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (isBars) MaterialTheme.colorScheme.onSurface else palette.primaryText,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = detail?.let { "${it.socName} · ${it.onlineCores}/${it.totalCores}" } ?: stringResource(R.string.loading),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    Text(
+                        text = when {
+                            isBars -> stringResource(R.string.cpu_status_title)
+                            syncedPct != null -> stringResource(R.string.cpu_load_prefix, syncedPct)
+                            else -> "${stringResource(R.string.cpu_load_label)}: --%"
+                        },
+                        style = MaterialTheme.typography.titleMedium.tabular(),
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isBars) MaterialTheme.colorScheme.onSurface else palette.primaryText,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f)
+                    )
                     if (isBars) {
                         Text(
                             text = headerValue,
@@ -567,7 +582,7 @@ private fun CpuDualModeCard(
                     }
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(6.dp))
 
                 if (detail == null) {
                     Text(
@@ -578,7 +593,9 @@ private fun CpuDualModeCard(
                 } else if (isBars) {
                     // Model 1: fat rounded capsule bars per core + cluster divider lines
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.Bottom
                     ) {
@@ -612,7 +629,9 @@ private fun CpuDualModeCard(
                     // Colored horizontal cluster divider bar + centered cluster name
                     val clusterColors = listOf(palette.accentCpu, palette.accentZram, palette.accentSwap)
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         detail.clusters.forEachIndexed { cIdx, cluster ->
@@ -640,21 +659,26 @@ private fun CpuDualModeCard(
                         }
                     }
                 } else {
-                    // Model 2: grid 2 kolom murni dari inti unik (sel ganjil terakhir dipusatkan)
+                    // Model 2: symmetric 2-column x 4-row enlarged MHz grid floating over waveform
                     val rows = distinctCores.chunked(2)
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 6.dp, top = 4.dp, bottom = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                         rows.forEach { pair ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 if (pair.size == 1) {
                                     val core = pair.first()
                                     Spacer(Modifier.weight(0.5f))
                                     Text(
                                         text = if (!core.isOnline) "Offline" else core.currentFreqKhz?.let { "${it / 1000L} MHz" } ?: "N/A",
-                                        style = MaterialTheme.typography.titleSmall.tabular(),
-                                        fontWeight = FontWeight.SemiBold,
+                                        style = MaterialTheme.typography.titleMedium.tabular(),
+                                        fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.weight(1f)
@@ -664,8 +688,8 @@ private fun CpuDualModeCard(
                                     pair.forEach { core ->
                                         Text(
                                             text = if (!core.isOnline) "Offline" else core.currentFreqKhz?.let { "${it / 1000L} MHz" } ?: "N/A",
-                                            style = MaterialTheme.typography.titleSmall.tabular(),
-                                            fontWeight = FontWeight.SemiBold,
+                                            style = MaterialTheme.typography.titleMedium.tabular(),
+                                            fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onSurface,
                                             textAlign = TextAlign.Center,
                                             modifier = Modifier.weight(1f)
@@ -675,7 +699,6 @@ private fun CpuDualModeCard(
                             }
                         }
                     }
-                    Spacer(Modifier.height(14.dp))
                 }
             }
         }
@@ -762,35 +785,46 @@ private fun CpuAreaWaveformBackground(
     accentColor: Color,
     modifier: Modifier = Modifier
 ) {
-    val fillTop = accentColor.copy(alpha = 0.24f)
-    val fillBottom = accentColor.copy(alpha = 0.03f)
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        if (samples.size < 2 || w <= 0f || h <= 0f) return@Canvas
-        val strokePx = 1.8.dp.toPx()
-        val linePath = Path()
-        val areaPath = Path()
-        val pts = samples.mapIndexed { idx, v ->
-            val x = (idx.toFloat() / (samples.size - 1).toFloat()) * w
-            val y = h - (v.coerceIn(0f, 100f) / 100f) * (h * 0.72f) - strokePx
-            Offset(x, y)
+    val fillTop = accentColor.copy(alpha = 0.28f)
+    val fillBottom = accentColor.copy(alpha = 0.04f)
+    Spacer(
+        modifier = modifier.drawWithCache {
+            val w = size.width
+            val h = size.height
+            val count = samples.size
+            if (count < 2 || w <= 0f || h <= 0f) {
+                return@drawWithCache onDrawBehind { }
+            }
+            val areaPath = Path()
+            val fillBrush = Brush.verticalGradient(listOf(fillTop, fillBottom))
+            val denom = (count - 1).toFloat()
+            val maxAmp = h * 0.88f
+            val minBase = h * 0.12f
+
+            var prevX = 0f
+            var prevY = (h - minBase - (samples[0].coerceIn(0f, 100f) / 100f) * (maxAmp - minBase))
+                .coerceIn(0f, h)
+
+            areaPath.moveTo(0f, h)
+            areaPath.lineTo(prevX, prevY)
+
+            for (i in 1 until count) {
+                val currX = (i.toFloat() / denom) * w
+                val currY = (h - minBase - (samples[i].coerceIn(0f, 100f) / 100f) * (maxAmp - minBase))
+                    .coerceIn(0f, h)
+                val midX = (prevX + currX) / 2f
+                areaPath.cubicTo(midX, prevY, midX, currY, currX, currY)
+                prevX = currX
+                prevY = currY
+            }
+            areaPath.lineTo(w, h)
+            areaPath.close()
+
+            onDrawBehind {
+                drawPath(areaPath, fillBrush)
+            }
         }
-        linePath.moveTo(pts.first().x, pts.first().y)
-        areaPath.moveTo(pts.first().x, h)
-        areaPath.lineTo(pts.first().x, pts.first().y)
-        for (i in 1 until pts.size) {
-            val prev = pts[i - 1]
-            val curr = pts[i]
-            val midX = (prev.x + curr.x) / 2f
-            linePath.cubicTo(midX, prev.y, midX, curr.y, curr.x, curr.y)
-            areaPath.cubicTo(midX, prev.y, midX, curr.y, curr.x, curr.y)
-        }
-        areaPath.lineTo(pts.last().x, h)
-        areaPath.close()
-        drawPath(areaPath, Brush.verticalGradient(listOf(fillTop, fillBottom)))
-        drawPath(linePath, accentColor, style = Stroke(width = strokePx, cap = StrokeCap.Round))
-    }
+    )
 }
 
 @Composable
@@ -823,12 +857,17 @@ private fun BatteryTileCard(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.weight(1f))
+        val wattColor = when {
+            battery?.isCharging == true -> palette.accentBattery
+            (battery?.powerWatts ?: 0.0) >= 5.0 -> palette.warning
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        }
         Text(
             text = battery?.powerWatts?.let {
                 if (it < 0.05) "Standby" else "${String.format(Locale.US, "%.2f", it)} W"
             } ?: "Standby",
             style = MaterialTheme.typography.labelMedium.tabular(),
-            color = palette.accentBattery
+            color = wattColor
         )
     }
 }
@@ -1000,7 +1039,12 @@ private fun Memory3RingCard(
                 )
                 MiniLegendLine(
                     "Swap",
-                    memory?.let { if (it.displayedSwapTotalKb > 0L) "${(it.swapRatio * 100).toInt()}%" else "Off" } ?: "--",
+                    when {
+                        memory == null -> "--"
+                        !memory.swapReadable -> "Restricted"
+                        memory.displayedSwapTotalKb > 0L -> "${(memory.swapRatio * 100).toInt()}%"
+                        else -> "Off"
+                    },
                     palette.accentSwap
                 )
             }
@@ -1009,7 +1053,7 @@ private fun Memory3RingCard(
 }
 
 @Composable
-private fun MiniLegendLine(label: String, valText: String, dotColor: Color) {
+internal fun MiniLegendLine(label: String, valText: String, dotColor: Color) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(dotColor))
         Spacer(Modifier.width(4.dp))
@@ -1192,7 +1236,17 @@ private fun AccessStatusCard(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = caps.statusLabel,
+                    text = when (caps.workingMode) {
+                        com.pikoforge.vexel.core.capability.WorkingMode.ROOT_SU ->
+                            caps.rootManagerName?.let { "${stringResource(R.string.working_mode_root_su)} · $it" }
+                                ?: stringResource(R.string.working_mode_root_su)
+                        com.pikoforge.vexel.core.capability.WorkingMode.SHIZUKU_ROOT ->
+                            stringResource(R.string.working_mode_shizuku_root)
+                        com.pikoforge.vexel.core.capability.WorkingMode.SHIZUKU_ADB ->
+                            stringResource(R.string.working_mode_shizuku_adb)
+                        com.pikoforge.vexel.core.capability.WorkingMode.BASIC ->
+                            stringResource(R.string.working_mode_basic)
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = iconColor,
                     fontWeight = FontWeight.Medium
@@ -1219,41 +1273,138 @@ private fun PowerSheet(
     onDismiss: () -> Unit
 ) {
     val palette = LocalVexelPalette.current
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = palette.cardSurface, contentColor = MaterialTheme.colorScheme.onSurface) {
+    val primaryPair = actions.filter { it == PowerAction.SHUTDOWN || it == PowerAction.REBOOT }
+    val secondaryRows = actions.filter { it != PowerAction.SHUTDOWN && it != PowerAction.REBOOT }
+
+    fun iconFor(action: PowerAction) = when (action) {
+        PowerAction.SHUTDOWN -> Icons.Rounded.PowerSettingsNew
+        PowerAction.REBOOT -> Icons.Rounded.RestartAlt
+        PowerAction.HOT_REBOOT -> Icons.Rounded.Refresh
+        PowerAction.RECOVERY -> Icons.Rounded.Healing
+        PowerAction.FASTBOOT_BOOTLOADER -> Icons.Rounded.DeveloperMode
+        PowerAction.EDL -> Icons.Rounded.Usb
+    }
+
+    val mutedTint = MaterialTheme.colorScheme.onSurfaceVariant
+
+    fun tintFor(action: PowerAction): Color = when {
+        !canExecute -> mutedTint
+        action == PowerAction.SHUTDOWN -> palette.danger
+        else -> palette.primaryText
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = palette.cardSurface,
+        contentColor = MaterialTheme.colorScheme.onSurface
+    ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp).navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 10.dp)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(stringResource(R.string.power_control), style = MaterialTheme.typography.headlineSmall)
-            if (!canExecute) {
-                Surface(shape = RoundedCornerShape(12.dp), color = palette.tileSurface, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = stringResource(R.string.power_requires_root),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.warning,
-                        modifier = Modifier.padding(12.dp)
-                    )
+            Text(
+                text = stringResource(R.string.power_control),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
+
+            // Row 1: 2-column grid for Shutdown and Reboot
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                primaryPair.forEach { action ->
+                    Surface(
+                        onClick = { onPick(action) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(16.dp),
+                        color = palette.tileSurface
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(palette.cardSurface),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = iconFor(action),
+                                    contentDescription = null,
+                                    tint = tintFor(action),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Text(
+                                text = action.label,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (canExecute) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
-            actions.forEach { action ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(palette.tileSurface)
-                        .clickable(enabled = canExecute) { onPick(action) }
-                        .padding(horizontal = 14.dp, vertical = 13.dp),
-                    verticalAlignment = Alignment.CenterVertically
+
+            // Rows 2-5: full-width clean rows with rounded icon box, bold title, short desc, no right chevron
+            secondaryRows.forEach { action ->
+                Surface(
+                    onClick = { onPick(action) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = palette.tileSurface
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = action.label,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = if (canExecute) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(text = action.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(palette.cardSurface),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = iconFor(action),
+                                contentDescription = null,
+                                tint = tintFor(action),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = action.label,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (canExecute) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = action.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -1276,26 +1427,40 @@ private fun CpuDetailBottomSheet(detail: CpuDetailSnapshot?, onDismiss: () -> Un
             } else {
                 KeyValueRow("SoC", detail.socName)
                 KeyValueRow("Hardware", detail.hardware)
-                KeyValueRow("Arsitektur", detail.architecture)
+                KeyValueRow("Architecture", detail.architecture)
                 KeyValueRow("ABI", detail.abis.joinToString(", "), forceStacked = detail.abis.size > 2)
-                KeyValueRow("Inti Aktif", "${detail.onlineCores} / ${detail.totalCores}", monospaced = true)
+                KeyValueRow("Active Cores", "${detail.onlineCores} / ${detail.totalCores}", monospaced = true)
                 KeyValueRow("BogoMIPS", detail.bogoMips ?: "N/A", monospaced = true)
-                KeyValueRow("Revisi CPU", detail.cpuRevision ?: "N/A", monospaced = true)
-                KeyValueRow("Sumber Frekuensi", detail.freqSource.label)
+                KeyValueRow("CPU Revision", detail.cpuRevision ?: "N/A", monospaced = true)
+                KeyValueRow("Frequency Source", detail.freqSource.label)
                 HorizontalDivider(color = palette.borderSubtle)
                 detail.clusters.forEach { cluster: CpuClusterSnapshot ->
                     Surface(shape = RoundedCornerShape(14.dp), color = palette.tileSurface, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text("${cluster.label} · ${cluster.coreRangeText}", style = MaterialTheme.typography.titleSmall)
-                            KeyValueRow("Governor Aktif", cluster.activeGovernor ?: "N/A", monospaced = true)
+                            KeyValueRow("Active Governor", cluster.activeGovernor ?: "N/A", monospaced = true)
                             KeyValueRow("Hardware Min/Max", "${cluster.minFreqKhz?.div(1000L) ?: "N/A"} / ${cluster.maxFreqKhz?.div(1000L) ?: "N/A"} MHz", monospaced = true)
                             KeyValueRow("Scaling Min/Max", "${cluster.scalingMinKhz?.div(1000L) ?: "N/A"} / ${cluster.scalingMaxKhz?.div(1000L) ?: "N/A"} MHz", monospaced = true)
                             if (cluster.availableGovernors.isNotEmpty()) {
                                 Text(stringResource(R.string.governors_available), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     cluster.availableGovernors.forEach { gov ->
-                                        Surface(shape = CircleShape, color = palette.badgeBg) {
-                                            Text(gov, style = MaterialTheme.typography.labelSmall, color = palette.badgeFg, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                                        val isActiveGov = gov == cluster.activeGovernor
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = if (isActiveGov) MaterialTheme.colorScheme.primary else palette.cardSurface,
+                                            border = androidx.compose.foundation.BorderStroke(
+                                                1.dp,
+                                                if (isActiveGov) MaterialTheme.colorScheme.primary else palette.borderSubtle
+                                            )
+                                        ) {
+                                            Text(
+                                                text = gov,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (isActiveGov) FontWeight.SemiBold else FontWeight.Normal,
+                                                color = if (isActiveGov) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                            )
                                         }
                                     }
                                 }
@@ -1303,7 +1468,7 @@ private fun CpuDetailBottomSheet(detail: CpuDetailSnapshot?, onDismiss: () -> Un
                         }
                     }
                 }
-                if (detail.restrictedNotes.isNotEmpty()) {
+                if (detail.totalUtilization.status != AvailabilityStatus.OK && detail.restrictedNotes.isNotEmpty()) {
                     Surface(shape = RoundedCornerShape(12.dp), color = palette.tileSurface, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             detail.restrictedNotes.forEach { note ->
@@ -1330,12 +1495,12 @@ internal fun BatteryDetailSheet(battery: BatterySnapshot?, onDismiss: () -> Unit
             } else {
                 KeyValueRow("Level", "${battery.levelPercent}%", monospaced = true)
                 KeyValueRow("Status", battery.statusLabel)
-                KeyValueRow("Suhu", "${String.format(Locale.US, "%.1f", battery.temperatureC)} °C", monospaced = true)
-                KeyValueRow("Voltase", "${String.format(Locale.US, "%.3f", battery.voltageV)} V", monospaced = true)
-                KeyValueRow("Arus", battery.currentMa?.let { "${String.format(Locale.US, "%.0f", it)} mA" } ?: "N/A", monospaced = true)
-                KeyValueRow("Daya", battery.powerWatts?.let { if (it < 0.05) "Standby" else "${String.format(Locale.US, "%.2f", it)} W" } ?: "N/A", monospaced = true)
-                KeyValueRow("Teknologi", battery.technology)
-                battery.estimatedMinutesRemaining?.let { KeyValueRow("Estimasi Sisa", "${it / 60}j ${it % 60}m", monospaced = true) }
+                KeyValueRow("Temperature", "${String.format(Locale.US, "%.1f", battery.temperatureC)} °C", monospaced = true)
+                KeyValueRow("Voltage", "${String.format(Locale.US, "%.3f", battery.voltageV)} V", monospaced = true)
+                KeyValueRow("Current", battery.currentMa?.let { "${String.format(Locale.US, "%.0f", it)} mA" } ?: "N/A", monospaced = true)
+                KeyValueRow("Power", battery.powerWatts?.let { if (it < 0.05) "Standby" else "${String.format(Locale.US, "%.2f", it)} W" } ?: "N/A", monospaced = true)
+                KeyValueRow("Technology", battery.technology)
+                battery.estimatedMinutesRemaining?.let { KeyValueRow("Est. Remaining", "${it / 60}h ${it % 60}m", monospaced = true) }
             }
             Spacer(Modifier.height(24.dp))
         }
@@ -1364,12 +1529,12 @@ private fun NetworkDetailSheet(
                 reduceMotion = reduceMotion,
                 modifier = Modifier.fillMaxWidth().height(72.dp)
             )
-            KeyValueRow("Koneksi", network.connectionType)
-            network.networkName?.let { KeyValueRow("Nama", it) }
-            KeyValueRow("Unduh", TelemetryRepository.formatThroughput(network.rxBytesPerSec), monospaced = true)
-            KeyValueRow("Unggah", TelemetryRepository.formatThroughput(network.txBytesPerSec), monospaced = true)
-            KeyValueRow("Kapasitas Tautan", network.linkCapacityMbps?.let { "$it Mbps" } ?: "N/A", monospaced = true)
-            KeyValueRow("Sinyal", network.signalDbm?.let { "$it dBm" } ?: "N/A", monospaced = true)
+            KeyValueRow("Connection", network.connectionType)
+            network.networkName?.let { KeyValueRow("Name", it) }
+            KeyValueRow("Download", TelemetryRepository.formatThroughput(network.rxBytesPerSec), monospaced = true)
+            KeyValueRow("Upload", TelemetryRepository.formatThroughput(network.txBytesPerSec), monospaced = true)
+            KeyValueRow("Link Capacity", network.linkCapacityMbps?.let { "$it Mbps" } ?: "N/A", monospaced = true)
+            KeyValueRow("Signal", network.signalDbm?.let { "$it dBm" } ?: "N/A", monospaced = true)
             Spacer(Modifier.height(24.dp))
         }
     }
@@ -1379,25 +1544,107 @@ private fun NetworkDetailSheet(
 @Composable
 private fun ThermalDetailSheet(thermal: ThermalOverviewSnapshot?, onDismiss: () -> Unit) {
     val palette = LocalVexelPalette.current
-    val peak = listOfNotNull(thermal?.cpuTempC, thermal?.gpuTempC).maxOrNull()
+    val peak = listOfNotNull(thermal?.cpuTempC, thermal?.gpuTempC, thermal?.batteryTempC).maxOrNull()
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = palette.cardSurface, contentColor = MaterialTheme.colorScheme.onSurface) {
         Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 10.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                DynamicThermometerIcon(tempCelsius = peak, size = 50.dp)
-                Column {
+                DynamicThermometerIcon(tempCelsius = peak, size = 64.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(stringResource(R.string.detail_thermal_title), style = MaterialTheme.typography.headlineSmall)
-                    Text(thermal?.statusLabel ?: stringResource(R.string.loading), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = "${thermal?.cpuTempC?.let { "${String.format(Locale.US, "%.1f", it)} °C" } ?: "-- °C"} · ${thermal?.statusLabel ?: stringResource(R.string.loading)}",
+                        style = MaterialTheme.typography.bodyMedium.tabular(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
             if (thermal != null) {
-                KeyValueRow("CPU Puncak", thermal.cpuTempC?.let { "${String.format(Locale.US, "%.1f", it)} °C" } ?: "N/A", monospaced = true)
-                KeyValueRow("GPU Puncak", thermal.gpuTempC?.let { "${String.format(Locale.US, "%.1f", it)} °C" } ?: "N/A", monospaced = true)
+                KeyValueRow("CPU Peak", thermal.cpuTempC?.let { "${String.format(Locale.US, "%.1f", it)} °C" } ?: "N/A", monospaced = true)
+                KeyValueRow("GPU Peak", thermal.gpuTempC?.let { "${String.format(Locale.US, "%.1f", it)} °C" } ?: "N/A", monospaced = true)
+                thermal.batteryTempC?.let { KeyValueRow("Battery", "${String.format(Locale.US, "%.1f", it)} °C", monospaced = true) }
+                HorizontalDivider(color = palette.borderSubtle)
+                KeyValueRow("Thermal Status", thermal.thermalStatusLabel)
+                thermal.thermalHeadroom?.let {
+                    KeyValueRow("Headroom", String.format(Locale.US, "%.2f", it), monospaced = true)
+                }
                 HorizontalDivider(color = palette.borderSubtle)
                 if (thermal.allZones.isEmpty()) {
                     Text(stringResource(R.string.no_data), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
-                    thermal.allZones.forEach { z ->
-                        KeyValueRow(z.type, "${String.format(Locale.US, "%.1f", z.tempCelsius)} °C", monospaced = true)
+                    val groups = listOf(
+                        "CPU" to thermal.allZones.filter { z ->
+                            val t = z.type.lowercase()
+                            t.contains("cpu") || t.contains("tsens") || t.contains("soc") || t.contains("ap") || t.contains("kryo")
+                        },
+                        "GPU" to thermal.allZones.filter { z ->
+                            val t = z.type.lowercase()
+                            t.contains("gpu") || t.contains("kgsl") || t.contains("mali") || t.contains("adreno")
+                        },
+                        "Battery" to thermal.allZones.filter { z ->
+                            val t = z.type.lowercase()
+                            t.contains("batt")
+                        }
+                    )
+                    val groupedSet = groups.flatMap { it.second }.toSet()
+                    val others = thermal.allZones.filter { it !in groupedSet }
+                    val allGroups = groups + ("Others" to others)
+                    allGroups.forEach { (groupLabel, list) ->
+                        if (list.isNotEmpty()) {
+                            Text(
+                                text = groupLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = palette.primaryText,
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
+                            list.forEach { z ->
+                                val barRatio = (z.tempCelsius / 100.0).toFloat().coerceIn(0f, 1f)
+                                val barColor = when {
+                                    z.tempCelsius >= 70.0 -> palette.thermalCritical
+                                    z.tempCelsius >= 55.0 -> palette.thermalHot
+                                    z.tempCelsius >= 40.0 -> palette.thermalWarm
+                                    else -> palette.thermalNormal
+                                }
+                                val animRatio by animateFloatAsState(
+                                    targetValue = barRatio,
+                                    animationSpec = tween(320, easing = FastOutSlowInEasing),
+                                    label = "tz_${z.name}"
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.padding(vertical = 2.dp)) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(
+                                            text = z.type,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = "${String.format(Locale.US, "%.1f", z.tempCelsius)} °C",
+                                            style = MaterialTheme.typography.bodySmall.tabular(),
+                                            color = barColor,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(4.dp)
+                                            .clip(CircleShape)
+                                            .background(palette.track)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(animRatio)
+                                                .fillMaxHeight()
+                                                .clip(CircleShape)
+                                                .background(barColor)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1431,14 +1678,14 @@ private fun DisplayGpuDetailSheet(
                     modifier = Modifier.fillMaxWidth().height(74.dp)
                 )
                 KeyValueRow("GPU", gpuDisplay.gpuName ?: "N/A")
-                KeyValueRow("Sumber Node", gpuDisplay.gpuSource, monospaced = true)
-                KeyValueRow("Clock GPU", gpuDisplay.gpuClockMhz?.let { "${String.format(Locale.US, "%.0f", it)} MHz" } ?: "N/A", monospaced = true)
-                KeyValueRow("Beban GPU", gpuDisplay.gpuLoadPercent?.let { "${String.format(Locale.US, "%.1f", it)}%" } ?: "Terbatas OS", monospaced = true)
+                KeyValueRow("Node Source", gpuDisplay.gpuSource, monospaced = true)
+                KeyValueRow("GPU Clock", gpuDisplay.gpuClockMhz?.let { "${String.format(Locale.US, "%.0f", it)} MHz" } ?: "N/A", monospaced = true)
+                KeyValueRow("GPU Load", gpuDisplay.gpuLoadPercent?.let { "${String.format(Locale.US, "%.1f", it)}%" } ?: "Restricted by OS", monospaced = true)
                 HorizontalDivider(color = palette.borderSubtle)
-                KeyValueRow("Resolusi", "${gpuDisplay.widthPx} × ${gpuDisplay.heightPx} px", monospaced = true)
+                KeyValueRow("Resolution", "${gpuDisplay.widthPx} × ${gpuDisplay.heightPx} px", monospaced = true)
                 KeyValueRow("DPI", "${gpuDisplay.densityDpi} dpi", monospaced = true)
-                KeyValueRow("Refresh Aktif", "${String.format(Locale.US, "%.0f", gpuDisplay.activeRefreshHz)} Hz", monospaced = true)
-                KeyValueRow("Mode Didukung", gpuDisplay.supportedRefreshHz.joinToString(", ") { "${String.format(Locale.US, "%.0f", it)} Hz" })
+                KeyValueRow("Active Refresh", "${String.format(Locale.US, "%.0f", gpuDisplay.activeRefreshHz)} Hz", monospaced = true)
+                KeyValueRow("Supported Modes", gpuDisplay.supportedRefreshHz.joinToString(", ") { "${String.format(Locale.US, "%.0f", it)} Hz" })
                 KeyValueRow("HDR", if (gpuDisplay.isHdr) stringResource(R.string.supported) else stringResource(R.string.unsupported))
                 KeyValueRow("Wide Color", if (gpuDisplay.isWideColor) stringResource(R.string.supported) else stringResource(R.string.unsupported))
             }
@@ -1488,19 +1735,20 @@ private fun MemoryTuningSheet(
                             if (memory.zram.configured && memory.zram.readable) "${TelemetryRepository.formatShortGb(memory.zram.origDataBytes)} / ${TelemetryRepository.formatShortGb(memory.zram.diskSizeBytes)}" else "N/A",
                             palette.accentZram
                         )
-                        MiniLegendLine("Swap", "${TelemetryRepository.formatShortGb(memory.displayedSwapUsedKb * 1024L)} / ${TelemetryRepository.formatShortGb(memory.displayedSwapTotalKb * 1024L)}", palette.accentSwap)
+                        MiniLegendLine(
+                            "Swap",
+                            if (!memory.swapReadable) "Restricted" else if (memory.displayedSwapTotalKb > 0L) "${TelemetryRepository.formatShortGb(memory.displayedSwapUsedKb * 1024L)} / ${TelemetryRepository.formatShortGb(memory.displayedSwapTotalKb * 1024L)}" else "Off",
+                            palette.accentSwap
+                        )
                     }
-                }
-                if (!memory.swapSplitAvailable && memory.swapTotalKb > 0L) {
-                    Text(stringResource(R.string.swap_split_notice), style = MaterialTheme.typography.labelSmall, color = palette.warning)
                 }
                 HorizontalDivider(color = palette.borderSubtle)
                 KeyValueRow("MemTotal", "${memory.memTotalKb / 1024L} MB", monospaced = true)
                 KeyValueRow("MemAvailable", "${memory.memAvailableKb / 1024L} MB", monospaced = true)
                 KeyValueRow("Cached / Buffers", "${memory.cachedKb / 1024L} / ${memory.buffersKb / 1024L} MB", monospaced = true)
                 KeyValueRow("SwapCached / Dirty", "${memory.swapCachedKb / 1024L} / ${memory.dirtyKb / 1024L} MB", monospaced = true)
-                memory.zram.compressionRatio?.let { KeyValueRow("Rasio ZRAM", String.format(Locale.US, "%.2fx", it), monospaced = true) }
-                memory.zram.activeAlgorithm?.let { KeyValueRow("Algoritma ZRAM", it, monospaced = true) }
+                memory.zram.compressionRatio?.let { KeyValueRow("ZRAM Ratio", String.format(Locale.US, "%.2fx", it), monospaced = true) }
+                memory.zram.activeAlgorithm?.let { KeyValueRow("ZRAM Algorithm", it, monospaced = true) }
                 HorizontalDivider(color = palette.borderSubtle)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (!canTune) Icon(Icons.Rounded.Lock, contentDescription = null, tint = palette.warning, modifier = Modifier.size(16.dp))
@@ -1567,12 +1815,12 @@ private fun StorageDetailBottomSheet(storage: StorageSnapshot?, onDismiss: () ->
             if (storage == null) {
                 Text(stringResource(R.string.loading), style = MaterialTheme.typography.bodyMedium)
             } else {
-                KeyValueRow("Basis Satuan", "${storage.unitBasis} desimal")
+                KeyValueRow("Unit Basis", "${storage.unitBasis} decimal")
                 KeyValueRow("Total", TelemetryRepository.formatDecimalGb(storage.totalBytes), monospaced = true)
-                KeyValueRow("Terpakai", TelemetryRepository.formatDecimalGb(storage.usedBytes), monospaced = true)
-                KeyValueRow("Tersedia", TelemetryRepository.formatDecimalGb(storage.availableBytes), monospaced = true)
-                KeyValueRow("Persentase", "${String.format(Locale.US, "%.1f", storage.usedPercent * 100f)}%", monospaced = true)
-                KeyValueRow("Sistem Berkas", storage.filesystemType ?: "Terbatas OS", monospaced = true)
+                KeyValueRow("Used", TelemetryRepository.formatDecimalGb(storage.usedBytes), monospaced = true)
+                KeyValueRow("Available", TelemetryRepository.formatDecimalGb(storage.availableBytes), monospaced = true)
+                KeyValueRow("Percentage", "${String.format(Locale.US, "%.1f", storage.usedPercent * 100f)}%", monospaced = true)
+                KeyValueRow("Filesystem", storage.filesystemType ?: "Restricted by OS", monospaced = true)
                 HorizontalDivider(color = palette.borderSubtle)
                 Text(stringResource(R.string.external_storage), style = MaterialTheme.typography.titleSmall)
                 if (storage.externalVolumes.isEmpty()) {
@@ -1605,16 +1853,16 @@ private fun DeviceDetailSheet(info: DeviceIdentitySnapshot?, onDismiss: () -> Un
             } else {
                 Surface(shape = RoundedCornerShape(14.dp), color = palette.tileSurface, modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Perangkat", style = MaterialTheme.typography.labelLarge, color = palette.primaryText)
+                        Text("Device", style = MaterialTheme.typography.labelLarge, color = palette.primaryText)
                         KeyValueRow("Model", info.model)
-                        KeyValueRow("Merek", info.brand)
+                        KeyValueRow("Brand", info.brand)
                         KeyValueRow("Device", info.device)
                         KeyValueRow("Board", info.board)
                     }
                 }
                 Surface(shape = RoundedCornerShape(14.dp), color = palette.tileSurface, modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Prosesor & Sistem", style = MaterialTheme.typography.labelLarge, color = palette.primaryText)
+                        Text("Processor & System", style = MaterialTheme.typography.labelLarge, color = palette.primaryText)
                         KeyValueRow("SoC", info.socName)
                         KeyValueRow("Hardware", info.hardware)
                         KeyValueRow("Android", "${info.androidVersion} · API ${info.apiLevel}")
@@ -1626,10 +1874,10 @@ private fun DeviceDetailSheet(info: DeviceIdentitySnapshot?, onDismiss: () -> Un
                 }
                 Surface(shape = RoundedCornerShape(14.dp), color = palette.tileSurface, modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Waktu Aktif & Akses", style = MaterialTheme.typography.labelLarge, color = palette.primaryText)
+                        Text("Uptime & Access", style = MaterialTheme.typography.labelLarge, color = palette.primaryText)
                         KeyValueRow("Uptime", TelemetryRepository.formatDurationHm(info.uptimeMs), monospaced = true)
                         KeyValueRow("Deep Sleep", "${TelemetryRepository.formatDurationHm(info.deepSleepMs)} (${info.deepSleepPercent}%)", monospaced = true)
-                        KeyValueRow("Root Manager", info.rootManagerName ?: "Tidak aktif")
+                        KeyValueRow("Root Manager", info.rootManagerName ?: "Inactive")
                     }
                 }
             }
@@ -1642,33 +1890,223 @@ private fun DeviceDetailSheet(info: DeviceIdentitySnapshot?, onDismiss: () -> Un
 @Composable
 private fun AccessStatusDetailSheet(
     caps: DeviceCapabilities,
+    procStatLiveOk: Boolean,
     onRecheck: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val palette = LocalVexelPalette.current
+    val modeTitle = when (caps.workingMode) {
+        com.pikoforge.vexel.core.capability.WorkingMode.ROOT_SU ->
+            caps.rootManagerName?.let { "${stringResource(R.string.working_mode_root_su)} · $it" }
+                ?: stringResource(R.string.working_mode_root_su)
+        com.pikoforge.vexel.core.capability.WorkingMode.SHIZUKU_ROOT -> stringResource(R.string.working_mode_shizuku_root)
+        com.pikoforge.vexel.core.capability.WorkingMode.SHIZUKU_ADB -> stringResource(R.string.working_mode_shizuku_adb)
+        com.pikoforge.vexel.core.capability.WorkingMode.BASIC -> stringResource(R.string.working_mode_basic)
+    }
+    val modeSubtitle = when (caps.workingMode) {
+        com.pikoforge.vexel.core.capability.WorkingMode.ROOT_SU -> "Full access via root shell."
+        com.pikoforge.vexel.core.capability.WorkingMode.SHIZUKU_ROOT -> "Full access via Shizuku service."
+        com.pikoforge.vexel.core.capability.WorkingMode.SHIZUKU_ADB -> "Limited system access via ADB."
+        com.pikoforge.vexel.core.capability.WorkingMode.BASIC -> "Standard read access without elevated permissions."
+    }
+    val isElevated = caps.workingMode == com.pikoforge.vexel.core.capability.WorkingMode.ROOT_SU ||
+        caps.workingMode == com.pikoforge.vexel.core.capability.WorkingMode.SHIZUKU_ROOT
+    val badgeText = when {
+        isElevated -> stringResource(R.string.label_active)
+        caps.workingMode == com.pikoforge.vexel.core.capability.WorkingMode.SHIZUKU_ADB -> "Limited"
+        else -> stringResource(R.string.working_mode_basic)
+    }
+    val badgeColor = when {
+        isElevated -> palette.success
+        caps.workingMode == com.pikoforge.vexel.core.capability.WorkingMode.SHIZUKU_ADB -> palette.warning
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val effectiveProcStat = procStatLiveOk || (caps.canReadProcStat && isElevated)
+    val verified = caps.activeUid == 0 || caps.activeUid == 2000
+
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = palette.cardSurface, contentColor = MaterialTheme.colorScheme.onSurface) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(stringResource(R.string.access_status_title), style = MaterialTheme.typography.headlineSmall)
-            KeyValueRow("Status", caps.statusLabel)
-            KeyValueRow("Root Manager", caps.rootManagerName ?: "Tidak terdeteksi")
-            KeyValueRow("Diagnostik", caps.diagCode.name, monospaced = true)
-            KeyValueRow("Detail", caps.diagDetail, forceStacked = true)
-            KeyValueRow("Node /proc/stat", if (caps.canReadProcStat) "Tersedia" else "Terbatas OS")
-            KeyValueRow("Tuning Memori", if (caps.canWriteVmTuning) "Diizinkan" else "Terkunci")
-            KeyValueRow("Aksi Daya", if (caps.canExecutePower) "Diizinkan" else "Terkunci")
-            Spacer(Modifier.height(6.dp))
-            Button(
-                onClick = onRecheck,
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
-                modifier = Modifier.fillMaxWidth()
+            // Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(stringResource(R.string.action_recheck))
+                Text(stringResource(R.string.access_status_title), style = MaterialTheme.typography.headlineSmall)
+                Surface(shape = CircleShape, color = badgeColor.copy(alpha = 0.16f)) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = badgeColor,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
             }
-            Spacer(Modifier.height(20.dp))
+
+            // Card 1: Identitas Mode
+            Surface(shape = RoundedCornerShape(16.dp), color = palette.tileSurface, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(badgeColor.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.Shield, contentDescription = null, tint = badgeColor, modifier = Modifier.size(20.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(modeTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(modeSubtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    HorizontalDivider(color = palette.borderSubtle)
+                    ModeKeyValueLine("Backend", if (caps.backendName == "Direct") "-" else caps.backendName)
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Active UID", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = if (caps.activeUid >= 0) caps.activeUid.toString() else "-",
+                                style = MaterialTheme.typography.bodySmall.tabular(),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Surface(shape = CircleShape, color = (if (verified) palette.success else palette.warning).copy(alpha = 0.15f)) {
+                                Text(
+                                    text = if (verified) "Verified" else "Unverified",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (verified) palette.success else palette.warning,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                    ModeKeyValueLine("Root Manager", caps.rootManagerName ?: "-")
+                }
+            }
+
+            // Card 2: Capabilities & Permissions
+            Surface(shape = RoundedCornerShape(16.dp), color = palette.tileSurface, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Capabilities & Permissions", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    CapabilityPillRow(
+                        title = "CPU & System Stats",
+                        subtitle = if (effectiveProcStat) "Direct load sampling active." else "Limited to frequency estimate.",
+                        pillText = if (effectiveProcStat) "Available" else "Limited",
+                        positive = effectiveProcStat
+                    )
+                    HorizontalDivider(color = palette.borderSubtle)
+                    CapabilityPillRow(
+                        title = "Memory Tuning",
+                        subtitle = if (caps.canWriteVmTuning) "ZRAM, Swapfile, and VM unlocked." else "Requires Root uid 0.",
+                        pillText = if (caps.canWriteVmTuning) "Allowed" else "Needs Root",
+                        positive = caps.canWriteVmTuning
+                    )
+                    HorizontalDivider(color = palette.borderSubtle)
+                    CapabilityPillRow(
+                        title = "Power Actions",
+                        subtitle = if (caps.canExecutePower) "Reboot and power controls active." else "Requires Root or Shizuku.",
+                        pillText = if (caps.canExecutePower) "Allowed" else "Needs Root",
+                        positive = caps.canExecutePower
+                    )
+                }
+            }
+
+            // Card 3: Reboot Options (3 symmetric columns)
+            Surface(shape = RoundedCornerShape(16.dp), color = palette.tileSurface, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Reboot Options", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        RebootOptionTile("Fastboot", caps.supportsFastboot, Modifier.weight(1f))
+                        RebootOptionTile("Soft Reboot", caps.supportsSoftReboot, Modifier.weight(1f))
+                        RebootOptionTile("Userspace", caps.supportsUserspaceReboot, Modifier.weight(1f))
+                    }
+                }
+            }
+
+            // Tombol Periksa ulang ringkas & proporsional (tap target >= 48.dp)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                OutlinedButton(
+                    onClick = onRecheck,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(stringResource(R.string.action_recheck), maxLines = 1, softWrap = false)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun ModeKeyValueLine(label: String, value: String) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodySmall.tabular(), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun CapabilityPillRow(title: String, subtitle: String, pillText: String, positive: Boolean) {
+    val palette = LocalVexelPalette.current
+    val fg = if (positive) palette.success else palette.warning
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Surface(shape = CircleShape, color = fg.copy(alpha = 0.15f)) {
+            Text(
+                text = pillText,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = fg,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun RebootOptionTile(label: String, supported: Boolean, modifier: Modifier = Modifier) {
+    val palette = LocalVexelPalette.current
+    val tint = if (supported) palette.success else MaterialTheme.colorScheme.onSurfaceVariant
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = palette.cardSurface,
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = if (supported) Icons.Rounded.Check else Icons.Rounded.Lock,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = if (supported) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

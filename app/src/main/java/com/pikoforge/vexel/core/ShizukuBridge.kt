@@ -14,6 +14,8 @@ import com.pikoforge.vexel.BuildConfig
 import com.pikoforge.vexel.core.logging.VexelLogManager
 import com.pikoforge.vexel.daemon.IVexelDaemonService
 import com.pikoforge.vexel.daemon.VexelDaemonService
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 import rikka.shizuku.Shizuku
 import rikka.shizuku.Shizuku.UserServiceArgs
 import java.util.concurrent.CopyOnWriteArrayList
@@ -39,9 +41,32 @@ class ShizukuBridge(private val context: Context) {
 
     private var serviceArgs: UserServiceArgs? = null
     private var serviceConnection: ServiceConnection? = null
+    @Volatile
     private var daemonService: IVexelDaemonService? = null
+    @Volatile
+    private var currentBinder: IBinder? = null
     private val statusListeners = CopyOnWriteArrayList<(ShizukuConnectionStatus) -> Unit>()
+    private val pendingWaiters = CopyOnWriteArrayList<CompletableDeferred<IVexelDaemonService?>>()
+    @Volatile
     private var isBound = false
+    @Volatile
+    private var isBinding = false
+
+    private val deathRecipient = IBinder.DeathRecipient {
+        Log.w(TAG, "Shizuku daemon binder died")
+        currentBinder = null
+        daemonService = null
+        isBound = false
+        isBinding = false
+        completeWaiters(null)
+        updateStatus(ShizukuConnectionStatus.NotEnabled)
+    }
+
+    private fun completeWaiters(svc: IVexelDaemonService?) {
+        val snapshot = pendingWaiters.toList()
+        pendingWaiters.clear()
+        snapshot.forEach { it.complete(svc) }
+    }
 
     private val permissionListener =
         Shizuku.OnRequestPermissionResultListener { _, grantResult ->
@@ -70,8 +95,10 @@ class ShizukuBridge(private val context: Context) {
     }
 
     private fun updateStatus(status: ShizukuConnectionStatus) {
+        val changed = connectionStatus != status
         connectionStatus = status
-        VexelLogManager.event(TAG, "Status Shizuku: ${status::class.java.simpleName}")
+        if (!changed) return
+        VexelLogManager.event(TAG, "Shizuku status: ${status::class.java.simpleName}")
         statusListeners.forEach { it(status) }
     }
 
@@ -97,11 +124,17 @@ class ShizukuBridge(private val context: Context) {
             updateStatus(ShizukuConnectionStatus.ShizukuPermissionDenied)
             return
         }
-        if (isBound && daemonService != null) {
+        if (isDaemonBound()) {
             val uid = readRemoteUid()
             updateStatus(ShizukuConnectionStatus.Connected(uid))
         } else {
-            updateStatus(ShizukuConnectionStatus.NotEnabled)
+            val uid = getVerifiedServerUidOrNull()
+            if (uid != null) {
+                bindDaemon(version = BuildConfig.VERSION_CODE)
+                updateStatus(ShizukuConnectionStatus.Connected(uid))
+            } else {
+                updateStatus(ShizukuConnectionStatus.NotEnabled)
+            }
         }
     }
 
@@ -123,14 +156,15 @@ class ShizukuBridge(private val context: Context) {
         }
     }
 
-    /** Bind ke VexelDaemonService via Shizuku UserService. */
+    /** Bind ke VexelDaemonService via Shizuku UserService dengan DeathRecipient & auto-rebind. */
     fun bindDaemon(
         tag: String = DAEMON_TAG,
         version: Int,
         processNameSuffix: String = DAEMON_PROCESS_SUFFIX,
         daemon: Boolean = false
     ) {
-        if (isBound) return
+        if (isDaemonBound()) return
+        if (isBinding) return
 
         val component = ComponentName(context.packageName, VexelDaemonService::class.java.name)
         val args = UserServiceArgs(component)
@@ -142,34 +176,86 @@ class ShizukuBridge(private val context: Context) {
 
         val connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName, binder: IBinder?) {
+                isBinding = false
                 if (binder == null || !binder.pingBinder()) {
+                    completeWaiters(null)
                     updateStatus(ShizukuConnectionStatus.Error("invalid_binder"))
                     return
                 }
-                daemonService = IVexelDaemonService.Stub.asInterface(binder)
+                try {
+                    currentBinder?.unlinkToDeath(deathRecipient, 0)
+                } catch (_: Exception) {
+                    // Ignore stale binder unlink
+                }
+                try {
+                    binder.linkToDeath(deathRecipient, 0)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Unable to linkToDeath on daemon binder", e)
+                }
+                currentBinder = binder
+                val svc = IVexelDaemonService.Stub.asInterface(binder)
+                daemonService = svc
                 isBound = true
+                completeWaiters(svc)
                 val remoteUid = readRemoteUid()
                 updateStatus(ShizukuConnectionStatus.Connected(remoteUid))
             }
 
             override fun onServiceDisconnected(name: ComponentName) {
+                isBinding = false
+                try {
+                    currentBinder?.unlinkToDeath(deathRecipient, 0)
+                } catch (_: Exception) {
+                    // Ignore stale binder unlink
+                }
+                currentBinder = null
                 daemonService = null
                 isBound = false
+                completeWaiters(null)
                 updateStatus(ShizukuConnectionStatus.NotEnabled)
             }
         }
 
         serviceArgs = args
         serviceConnection = connection
+        isBinding = true
         try {
             val existingVersion = Shizuku.peekUserService(args, connection)
             Log.d(TAG, "peekUserService returned $existingVersion")
             Shizuku.bindUserService(args, connection)
             updateStatus(ShizukuConnectionStatus.Binding)
         } catch (e: Exception) {
-            VexelLogManager.warn(TAG, "bindUserService Shizuku gagal", e)
+            isBinding = false
+            completeWaiters(null)
+            VexelLogManager.warn(TAG, "Shizuku bindUserService failed", e)
             updateStatus(ShizukuConnectionStatus.Error(e.message ?: "bind_failed"))
         }
+    }
+
+    /** Ensure VexelDaemonService is bound and alive, suspending without busy loops or sleep(). */
+    suspend fun ensureDaemonBound(timeoutMs: Long = 3_000L): IVexelDaemonService? {
+        daemonService?.let { svc ->
+            if (isBound && svc.asBinder().isBinderAlive) return svc
+        }
+        val alive = try {
+            Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+        } catch (_: Exception) {
+            false
+        }
+        if (!alive) return null
+
+        val waiter = CompletableDeferred<IVexelDaemonService?>()
+        pendingWaiters.add(waiter)
+        bindDaemon(version = BuildConfig.VERSION_CODE)
+        daemonService?.let { svc ->
+            if (isBound && svc.asBinder().isBinderAlive) {
+                pendingWaiters.remove(waiter)
+                return svc
+            }
+        }
+        val result = withTimeoutOrNull(timeoutMs) { waiter.await() }
+        pendingWaiters.remove(waiter)
+        return result ?: daemonService?.takeIf { isBound && it.asBinder().isBinderAlive }
     }
 
     private fun readRemoteUid(): Int {
@@ -186,6 +272,12 @@ class ShizukuBridge(private val context: Context) {
 
     /** Unbind dari daemon Shizuku. */
     fun unbindDaemon(remove: Boolean = true) {
+        try {
+            currentBinder?.unlinkToDeath(deathRecipient, 0)
+        } catch (_: Exception) {
+            // Ignore
+        }
+        currentBinder = null
         val args = serviceArgs
         val conn = serviceConnection
         if (args != null && conn != null) {
@@ -199,6 +291,8 @@ class ShizukuBridge(private val context: Context) {
         serviceConnection = null
         serviceArgs = null
         isBound = false
+        isBinding = false
+        completeWaiters(null)
         updateStatus(ShizukuConnectionStatus.NotEnabled)
     }
 
@@ -226,8 +320,45 @@ class ShizukuBridge(private val context: Context) {
     /** Ambil instance daemon service (null jika belum terbind). */
     fun getDaemonService(): IVexelDaemonService? = daemonService
 
-    /** Apakah saat ini terbind ke daemon. */
-    fun isDaemonBound(): Boolean = isBound && daemonService != null
+    /** Apakah saat ini terbind ke daemon yang hidup. */
+    fun isDaemonBound(): Boolean = isBound && daemonService?.asBinder()?.isBinderAlive == true
+
+    /** Cek status langsung Shizuku binder + permission (tidak menunggu daemon bind selesai). */
+    fun getVerifiedServerUidOrNull(): Int? {
+        return try {
+            if (!Shizuku.pingBinder()) return null
+            if (Shizuku.checkSelfPermission() != android.content.pm.PackageManager.PERMISSION_GRANTED) return null
+            daemonService?.serverUid ?: Shizuku.getUid()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Jalankan perintah allowlist melalui daemon Shizuku jika terbind. */
+    fun runAllowedDaemonCommand(commandKey: String, arg: String = "ok"): String? {
+        return try {
+            val svc = daemonService?.takeIf { isBound && it.asBinder().isBinderAlive } ?: return null
+            svc.executeAllowedShell(commandKey, arg)
+        } catch (e: Exception) {
+            Log.w(TAG, "runAllowedDaemonCommand($commandKey) failed", e)
+            null
+        }
+    }
+
+    /** Ensure daemon is bound, then run an allowlisted daemon command. */
+    suspend fun runAllowedDaemonCommandSuspend(
+        commandKey: String,
+        arg: String = "ok",
+        timeoutMs: Long = 3_000L
+    ): String? {
+        val svc = ensureDaemonBound(timeoutMs) ?: return null
+        return try {
+            svc.executeAllowedShell(commandKey, arg)
+        } catch (e: Exception) {
+            Log.w(TAG, "runAllowedDaemonCommandSuspend($commandKey) failed", e)
+            null
+        }
+    }
 
     companion object {
         private const val TAG = "VexelShizukuBridge"

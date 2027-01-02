@@ -24,9 +24,9 @@
     <string name="cpu_status_title">CPU Status</string>
     <string name="cpu_display_options">CPU display options</string>
     <string name="cpu_bars_per_core">Bars per core</string>
-    <string name="cpu_load_prefix">CPU Load: %1$s</string>
-    <string name="cpu_scale_prefix">CPU Scale: %1$s</string>
-    <string name="scale_freq_label">Freq Scale</string>
+    <string name="cpu_load_prefix">CPU Load: %1$d%%</string>
+    <string name="cpu_load_label">CPU Load</string>
+    <string name="cpu_estimate_badge">Estimate</string>
     <string name="governors_available">Available Governors</string>
     <string name="tile_battery">Battery</string>
     <string name="tile_network">Network</string>
@@ -38,8 +38,12 @@
     <string name="external_storage">External Storage</string>
     <string name="no_external_storage">No external storage detected.</string>
     <string name="uptime_prefix">Uptime: %1$s</string>
-    <string name="deep_sleep_prefix">Deep sleep: %1$s (%2$d%%)</string>
-    <string name="access_status_title">Access Status</string>
+    <string name="deep_sleep_prefix">Deep sleep: %1$s · %2$d%%</string>
+    <string name="access_status_title">Working Mode</string>
+    <string name="working_mode_root_su">Root</string>
+    <string name="working_mode_shizuku_root">Shizuku · Root</string>
+    <string name="working_mode_shizuku_adb">Shizuku · ADB</string>
+    <string name="working_mode_basic">Basic</string>
     <string name="power_control">Power Control</string>
     <string name="power_requires_root">System power actions require Root or Shizuku access.</string>
     <string name="theme_switch_light">Switch to light theme</string>
@@ -53,13 +57,12 @@
     <string name="detail_thermal_title">Thermal Details</string>
     <string name="detail_display_title">Display &amp; GPU Details</string>
     <string name="detail_storage_title">Storage Details</string>
-    <string name="detail_device_title">Device &amp; System Details</string>
+    <string name="detail_device_title">Device &amp; System</string>
     <string name="memory_tuning_title">Memory &amp; Tuning</string>
-    <string name="kernel_tuning_title">Kernel Tuning</string>
+    <string name="kernel_tuning_title">VM Parameters</string>
     <string name="drop_page_cache">Clear Page Cache</string>
     <string name="drop_page_cache_desc">Releases clean kernel page cache to free RAM temporarily. Safe and does not close apps.</string>
-    <string name="swap_split_notice">Kernel exposes ZRAM and Swap on the same backing counters.</string>
-    <string name="tuning_requires_root">Memory tuning requires Root access.</string>
+    <string name="tuning_requires_root">Root is required to change values.</string>
 
     <!-- Power Statistics -->
     <string name="power_stats_title">Power Statistics</string>
@@ -77,9 +80,9 @@
     <string name="power_stats_reset">Reset Session</string>
     <string name="power_stats_reset_confirm">Reset all recorded power statistics in this session?</string>
     <string name="power_stats_reset_done">Power statistics session reset.</string>
-    <string name="power_stats_apps_title">App Activity</string>
+    <string name="power_stats_apps_title">App Vexel</string>
     <string name="power_stats_attribution_title">Attribution Method</string>
-    <string name="power_stats_attribution_body">Per-app power, temperature, and foreground duration are correlated from Android UsageStats events paired with live battery telemetry while Vexel records session samples.</string>
+    <string name="power_stats_attribution_body">App Vexel correlates foreground time, power draw, and battery temperature from Android UsageStats events paired with live battery telemetry during this session.</string>
     <string name="power_stats_filter_discharging">Discharging</string>
     <string name="power_stats_filter_charging">Charging</string>
     <string name="power_stats_sort_power">Power</string>
@@ -97,12 +100,21 @@
     <string name="power_stats_pkg_copied">Package name copied.</string>
     <string name="power_stats_app_info">App Info</string>
     <string name="settings_open_failed">Unable to open system settings screen.</string>
+    <string name="bg_power_logger_title">Background Battery Logger</string>
+    <string name="bg_power_logger_desc">Record battery level, temperature, voltage, and power draw in background via OS events with zero WakeLock and zero aggressive polling. Opt-in only.</string>
+    <string name="bg_power_logger_note">Uses FOREGROUND_SERVICE_SPECIAL_USE for battery event logging with minimal battery impact.</string>
+    <string name="bg_power_logger_enabled">Background logging active</string>
+    <string name="bg_power_logger_disabled">Background logging stopped</string>
+    <string name="bg_power_notif_title">Background Battery Logger</string>
+    <string name="bg_power_notif_starting">Starting background battery logger…</string>
+    <string name="bg_power_channel_name">Background Battery Logger</string>
+    <string name="bg_power_channel_desc">Records battery level, temperature, voltage, and power draw via OS events.</string>
 
     <!-- Utilities -->
     <string name="game_optimization_title">Game Optimization</string>
     <string name="games_selected_suffix">games selected</string>
     <string name="empty_games_hint">No games added yet. Tap Add to choose apps.</string>
-    <string name="game_tuning_profile">Game Tuning Profile</string>
+    <string name="game_tuning_profile">Game Profile</string>
     <string name="label_cpu_governor">CPU Governor</string>
     <string name="label_io_scheduler">I/O Scheduler</string>
     <string name="follow_system">Follow System</string>
@@ -122,7 +134,7 @@
     <string name="language_title">Language</string>
     <string name="lang_id">Indonesia</string>
     <string name="lang_en">English</string>
-    <string name="debug_log_title">Debug Log &amp; Crash Reports</string>
+    <string name="debug_log_title">Logs &amp; Crash</string>
     <string name="enable_debug_log">Enable debug logging</string>
     <string name="crash_count_label">Crash: %1$d</string>
     <string name="last_crash_label">Last crash: %1$s</string>

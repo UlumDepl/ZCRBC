@@ -52,7 +52,7 @@ fun OtomatisasiScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = "Otomatisasi",
+            text = "Automation",
             style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onBackground
         )
@@ -72,12 +72,12 @@ fun OtomatisasiScreen(
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "Segera hadir",
+                        text = "Coming soon",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Pondasi aturan otomatis per aplikasi game dan pemulihan termal sedang disiapkan.",
+                        text = "Per-app game rules and thermal recovery automation are in preparation.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -97,7 +97,7 @@ fun OtomatisasiScreen(
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
-                    text = "Deteksi Kapabilitas Otomatis",
+                    text = "Automatic Capability Detection",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -108,17 +108,17 @@ fun OtomatisasiScreen(
                 color = palette.borderSubtle,
                 modifier = Modifier.padding(vertical = 8.dp)
             )
-            CapabilityStatusRow("Node cpufreq", if (caps.canReadCpuFreq) "Tersedia" else "Terbatas OS")
+            CapabilityStatusRow("cpufreq nodes", if (caps.canReadCpuFreq) "Available" else "Restricted by OS")
             HorizontalDivider(
                 color = palette.borderSubtle,
                 modifier = Modifier.padding(vertical = 8.dp)
             )
-            CapabilityStatusRow("Utilisasi /proc/stat", if (caps.canReadProcStat) "Tersedia" else "Terbatas OS")
+            CapabilityStatusRow("/proc/stat utilization", if (caps.canReadProcStat) "Available" else "Restricted by OS")
             HorizontalDivider(
                 color = palette.borderSubtle,
                 modifier = Modifier.padding(vertical = 8.dp)
             )
-            CapabilityStatusRow("Tulis Governor", if (caps.canWriteGovernor) "Diizinkan" else "Terkunci")
+            CapabilityStatusRow("Write Governor", if (caps.canWriteGovernor) "Allowed" else "Locked")
         }
 
         Spacer(

@@ -142,10 +142,12 @@ class VexelApplication : Application() {
         telemetryRepository = TelemetryRepository(
             context = this,
             rootShell = rootShell,
+            shizukuBridge = shizukuBridge,
             capabilityRepository = capabilityRepository
         )
         powerActionController = PowerActionController(
             rootShell = rootShell,
+            shizukuBridge = shizukuBridge,
             capabilityRepository = capabilityRepository
         )
         powerStatsStore = PowerStatsStore(
@@ -156,6 +158,7 @@ class VexelApplication : Application() {
         )
         memoryTuningController = MemoryTuningController(
             rootShell = rootShell,
+            shizukuBridge = shizukuBridge,
             capabilityRepository = capabilityRepository
         )
         networkMonitor = NetworkMonitor(this)
@@ -214,9 +217,12 @@ class VexelApplication : Application() {
             privilegeManager = privilegeManager,
             gameSessionTracker = gameSessionTracker
         )
-        telemetryCoordinator.start(settings.getPollingInterval() * 1000L)
+        com.pikoforge.vexel.service.VexelAccessibilityService.setOnPowerForegroundChanged { pkg ->
+            powerStatsStore.onAccessibilityForegroundPackage(pkg)
+        }
 
         if (settings.isMonitoringEnabled()) {
+            telemetryCoordinator.start(settings.getPollingInterval() * 1000L)
             foregroundDetector.start()
         }
         installedAppsRepository.loadApps()
@@ -290,6 +296,7 @@ class VexelApplication : Application() {
 
     override fun onTerminate() {
         super.onTerminate()
+        com.pikoforge.vexel.service.VexelAccessibilityService.setOnPowerForegroundChanged(null)
         foregroundDetector.release()
         gameSessionTracker.release()
         telemetryCoordinator.shutdown()

@@ -35,7 +35,7 @@ object LocaleHelper {
         val prefs = base.getSharedPreferences(SettingsStore.PREFS_NAME, Context.MODE_PRIVATE)
         val raw = prefs.getString("language_mode", "system") ?: "system"
         val targetLocale: Locale = when (raw) {
-            "id", "in" -> Locale("in", "ID")
+            "id", "in" -> Locale.Builder().setLanguage("in").setRegion("ID").build()
             "en" -> Locale.ENGLISH
             else -> return base
         }

@@ -1,11 +1,13 @@
 package com.pikoforge.vexel.ui.monitor
 
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pikoforge.vexel.core.capability.CapabilityRepository
 import com.pikoforge.vexel.core.memory.MemoryOverviewSnapshot
 import com.pikoforge.vexel.core.memory.MemoryTuningController
 import com.pikoforge.vexel.core.power.PowerStatsStore
+import com.pikoforge.vexel.core.telemetry.AvailabilityStatus
 import com.pikoforge.vexel.core.telemetry.BatterySnapshot
 import com.pikoforge.vexel.core.telemetry.CpuDetailSnapshot
 import com.pikoforge.vexel.core.telemetry.DeviceIdentitySnapshot
@@ -59,8 +61,7 @@ class MonitorViewModel(
     private val _memory = MutableStateFlow<MemoryOverviewSnapshot?>(null)
     val memory: StateFlow<MemoryOverviewSnapshot?> = _memory.asStateFlow()
 
-    private val _storage = MutableStateFlow<StorageSnapshot?>(null)
-    val storage: StateFlow<StorageSnapshot?> = _storage.asStateFlow()
+    val storage: StateFlow<StorageSnapshot?> = telemetryRepository.storageFlow
 
     private val _deviceInfo = MutableStateFlow<DeviceIdentitySnapshot?>(null)
     val deviceInfo: StateFlow<DeviceIdentitySnapshot?> = _deviceInfo.asStateFlow()
@@ -70,6 +71,9 @@ class MonitorViewModel(
 
     private val cpuRing = FloatRingBuffer(48)
     private val gpuRing = FloatRingBuffer(48)
+    private var emaCpuValue: Double? = null
+    private var emaCpuNs: Long = 0L
+    private var emaCpuFromStat: Boolean? = null
 
     private var directFastJob: Job? = null
     private var cpuJob: Job? = null
@@ -107,23 +111,40 @@ class MonitorViewModel(
                     val detail = telemetryRepository.sampleCpuDetail()
                     _cpuDetail.value = detail
                     val util = detail.totalUtilization.value
-                    if (util != null) {
-                        cpuRing.push(util.toFloat().coerceIn(0f, 100f))
+                    val isFromStat = detail.totalUtilization.status == AvailabilityStatus.OK
+                    // Only compute frequency-scale fallback when /proc/stat is truly unavailable (NOT when awaiting delta #2)
+                    val rawSample: Double? = when {
+                        util != null -> util.coerceIn(0.0, 100.0)
+                        isFromStat -> emaCpuValue // Keep smooth waveform while priming /proc/stat delta
+                        else -> {
+                            val ratios = detail.cores.filter { it.isOnline }.mapNotNull { c ->
+                                val cur = c.currentFreqKhz
+                                val max = c.maxFreqKhz
+                                val min = c.minFreqKhz ?: 0L
+                                if (cur != null && max != null && max > min) {
+                                    (((cur - min).toDouble() / (max - min).toDouble()) * 100.0).coerceIn(0.0, 100.0)
+                                } else null
+                            }
+                            if (ratios.isNotEmpty()) ratios.average() else emaCpuValue
+                        }
+                    }
+                    if (rawSample != null) {
+                        val nowNs = SystemClock.elapsedRealtimeNanos()
+                        if (emaCpuValue == null || emaCpuNs <= 0L) {
+                            emaCpuFromStat = isFromStat
+                            emaCpuValue = rawSample
+                        } else if (emaCpuFromStat != isFromStat && util != null) {
+                            // Genuine mode transition only when new /proc/stat reading actually arrived
+                            emaCpuFromStat = isFromStat
+                            emaCpuValue = rawSample
+                        } else {
+                            val dtSec = ((nowNs - emaCpuNs) / 1_000_000_000.0).coerceIn(0.05, 5.0)
+                            val alpha = (1.0 - kotlin.math.exp(-dtSec / 0.6)).coerceIn(0.05, 1.0)
+                            emaCpuValue = emaCpuValue!! + alpha * (rawSample - emaCpuValue!!)
+                        }
+                        emaCpuNs = nowNs
+                        cpuRing.push(emaCpuValue!!.toFloat().coerceIn(0f, 100f))
                         _cpuHistory.value = cpuRing.snapshot()
-                    } else {
-                        // Track real scaled frequency average only for waveform history when /proc/stat blocked
-                        val ratios = detail.cores.filter { it.isOnline }.mapNotNull { c ->
-                            val cur = c.currentFreqKhz
-                            val max = c.maxFreqKhz
-                            val min = c.minFreqKhz ?: 0L
-                            if (cur != null && max != null && max > min) {
-                                (((cur - min).toFloat() / (max - min).toFloat()) * 100f).coerceIn(0f, 100f)
-                            } else null
-                        }
-                        if (ratios.isNotEmpty()) {
-                            cpuRing.push(ratios.average().toFloat())
-                            _cpuHistory.value = cpuRing.snapshot()
-                        }
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -134,7 +155,7 @@ class MonitorViewModel(
             }
         }
 
-        // Jalur 3: Termal & GPU/Display independen
+        // Jalur 3: Termal & GPU/Display independen (2000ms healthy interval)
         thermalGpuJob?.cancel()
         thermalGpuJob = viewModelScope.launch(Dispatchers.IO) {
             while (true) {
@@ -151,37 +172,37 @@ class MonitorViewModel(
                 } catch (_: Exception) {
                     // Retain last snapshot
                 }
-                delay(1200L)
+                delay(2000L)
             }
         }
 
-        // Jalur 4: Memori (RAM/ZRAM/Swap) independen
+        // Jalur 4: Memori (RAM/ZRAM/Swap) independen (2500ms healthy interval)
         memoryJob?.cancel()
         memoryJob = viewModelScope.launch(Dispatchers.IO) {
             while (true) {
                 try {
-                    _memory.value = memoryTuningController.sample()
+                    _memory.value = memoryTuningController.refreshNow()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
                     // Retain last snapshot
                 }
-                delay(1500L)
+                delay(2500L)
             }
         }
 
-        // Jalur 5: Penyimpanan lambat (15s) agar tidak bergetar
+        // Jalur 5: Penyimpanan lambat (30s) sesuai pola polling adaptif
         storageJob?.cancel()
         storageJob = viewModelScope.launch(Dispatchers.IO) {
             while (true) {
                 try {
-                    _storage.value = telemetryRepository.sampleStorageSnapshot()
+                    telemetryRepository.refreshStorageSnapshot()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
                     // Retain last snapshot
                 }
-                delay(15_000L)
+                delay(30_000L)
             }
         }
     }
@@ -198,7 +219,7 @@ class MonitorViewModel(
     fun refreshStorageNow() {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                _storage.value = telemetryRepository.sampleStorageSnapshot()
+                telemetryRepository.refreshStorageSnapshot()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -210,7 +231,7 @@ class MonitorViewModel(
     fun refreshMemoryNow() {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                _memory.value = memoryTuningController.sample()
+                _memory.value = memoryTuningController.refreshNow()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

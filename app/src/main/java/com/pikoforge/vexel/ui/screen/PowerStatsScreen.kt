@@ -39,15 +39,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryStd
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircleOutline
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -125,7 +131,10 @@ fun PowerStatsScreen(
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
 
+    val settings = com.pikoforge.vexel.VexelApplication.instance.settings
     val summary by powerStatsStore.summaryFlow.collectAsState()
+    val bannerDismissed by settings.powerLoggerBannerDismissedFlow.collectAsState()
+    val persistedLoggerEnabled by settings.powerLoggerEnabledFlow.collectAsState()
 
     var filter by remember { mutableStateOf(PowerFilter.ALL) }
     var sort by remember { mutableStateOf(PowerSort.POWER) }
@@ -137,21 +146,25 @@ fun PowerStatsScreen(
     var showChartHelp by remember { mutableStateOf(false) }
     var showAttributionHelp by remember { mutableStateOf(false) }
     var selectedApp by remember { mutableStateOf<AppPowerScene?>(null) }
+    var bgLoggerEnabled by remember { mutableStateOf(powerStatsStore.isBackgroundLoggingEnabled()) }
 
     val resetDoneMsg = stringResource(R.string.power_stats_reset_done)
     val pkgCopiedMsg = stringResource(R.string.power_stats_pkg_copied)
     val settingsUnavailableMsg = stringResource(R.string.settings_open_failed)
+    val bgLoggerEnabledMsg = stringResource(R.string.bg_power_logger_enabled)
 
     val iconCache = remember { LruCache<String, ImageBitmap>(96) }
 
     LaunchedEffect(Unit) {
-        VexelLogManager.event("PowerStats", "Membuka halaman Statistik Daya")
+        VexelLogManager.event("PowerStats", "Opened Power Stats screen")
         powerStatsStore.refreshFullSummary(battery)
+        bgLoggerEnabled = powerStatsStore.isBackgroundLoggingEnabled()
     }
 
     DisposableEffect(lifecycleOwner, battery) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                bgLoggerEnabled = powerStatsStore.isBackgroundLoggingEnabled()
                 scope.launch {
                     powerStatsStore.refreshFullSummary(battery)
                 }
@@ -267,7 +280,7 @@ fun PowerStatsScreen(
                                 modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.HelpOutline,
+                                    imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
                                     contentDescription = stringResource(R.string.power_stats_chart_help_title),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
@@ -297,9 +310,8 @@ fun PowerStatsScreen(
 
                     BatteryHistoryChart(
                         samples = summary.samples,
-                        dischargeColor = MaterialTheme.colorScheme.primary,
-                        chargeColor = palette.accentBattery,
-                        gapColor = palette.borderSubtle,
+                        lineColor = MaterialTheme.colorScheme.primary,
+                        gapColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
                         gridColor = palette.borderSubtle.copy(alpha = 0.65f),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -313,49 +325,54 @@ fun PowerStatsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         MetricMiniColumn(
-                            label = stringResource(R.string.power_stats_energy_label),
-                            value = summary.latestWhRemaining?.let { String.format(Locale.US, "%.2f Wh", it) } ?: "-- Wh",
+                            icon = Icons.Rounded.Bolt,
+                            label = "Wh",
+                            value = summary.latestWhRemaining?.let { String.format(Locale.US, "%.2f", it) } ?: "--",
                             modifier = Modifier.weight(1f)
                         )
                         MetricMiniColumn(
-                            label = stringResource(R.string.power_stats_temp_label),
-                            value = if (activeTemp > 0.0) String.format(Locale.US, "%.1f °C", activeTemp) else "-- °C",
+                            icon = Icons.Rounded.Thermostat,
+                            label = "°C",
+                            value = if (activeTemp > 0.0) String.format(Locale.US, "%.1f", activeTemp) else "--",
                             modifier = Modifier.weight(1f)
                         )
                         MetricMiniColumn(
-                            label = stringResource(R.string.power_stats_volt_label),
-                            value = if (activeVolt > 0.0) String.format(Locale.US, "%.2f V", activeVolt) else "-- V",
+                            icon = Icons.Rounded.Speed,
+                            label = "V",
+                            value = if (activeVolt > 0.0) String.format(Locale.US, "%.2f", activeVolt) else "--",
                             modifier = Modifier.weight(1f)
                         )
                         MetricMiniColumn(
-                            label = stringResource(R.string.power_stats_status_label),
+                            icon = Icons.Rounded.CheckCircleOutline,
+                            label = "Status",
                             value = statusText,
-                            accent = if (isChg) palette.accentBattery else MaterialTheme.colorScheme.onSurface,
+                            accent = if (isChg) palette.primaryText else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1.2f)
                         )
                     }
                 }
             }
 
-            // Item 2: Ringkasan 3 Kolom (Rata-rata, Terpakai, Estimasi)
+            // Item 2: Single unified 3-column AVG / Used / Expected card
             item(key = "power_summary_card") {
                 VexelCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        SummaryStatTile(
-                            label = stringResource(R.string.power_stats_avg_label),
+                        SummaryStatColumn(
+                            label = "AVG",
                             value = summary.avgPowerWatts?.let { String.format(Locale.US, "%.2f W", it) } ?: "-- W",
                             modifier = Modifier.weight(1f)
                         )
-                        SummaryStatTile(
-                            label = stringResource(R.string.power_stats_used_label),
+                        SummaryStatColumn(
+                            label = "Used",
                             value = if (summary.usedDurationMs > 0L) TelemetryRepository.formatDurationHm(summary.usedDurationMs) else "--",
                             modifier = Modifier.weight(1f)
                         )
-                        SummaryStatTile(
-                            label = stringResource(R.string.power_stats_est_label),
+                        SummaryStatColumn(
+                            label = "Expected",
                             value = summary.estimatedRemainingMinutes?.let { TelemetryRepository.formatDurationHm(it * 60_000L) } ?: "--",
                             modifier = Modifier.weight(1f)
                         )
@@ -363,9 +380,109 @@ fun PowerStatsScreen(
                 }
             }
 
-            // Item 3: Header Aktivitas Aplikasi + Filter & Sort + Banner Izin Usage Access
-            item(key = "power_apps_header") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // One-time activation banner shown only on fresh install until enabled or dismissed
+            if (!bannerDismissed && !persistedLoggerEnabled && !bgLoggerEnabled) {
+                item(key = "power_logger_banner") {
+                    Surface(
+                        onClick = {
+                            scope.launch {
+                                val started = powerStatsStore.startBackgroundLogging()
+                                bgLoggerEnabled = started
+                                settings.setPowerLoggerBannerDismissed(true)
+                                showToast(if (started) bgLoggerEnabledMsg else "Background logger blocked by system")
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        border = BorderStroke(BorderStrokeWidth, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bolt,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "Enable Background Power Logger",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Text(
+                                    text = "Tap to record OS battery events automatically.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    settings.setPowerLoggerBannerDismissed(true)
+                                },
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.action_close),
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!summary.hasUsagePermission) {
+                item(key = "power_usage_perm") {
+                    VexelCard(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = stringResource(R.string.power_stats_usage_perm_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Button(
+                            onClick = {
+                                try {
+                                    val withPkg = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
+                                        data = Uri.fromParts("package", context.packageName, null)
+                                    }
+                                    context.startActivity(withPkg)
+                                } catch (_: ActivityNotFoundException) {
+                                    try {
+                                        context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                                    } catch (_: ActivityNotFoundException) {
+                                        showToast(settingsUnavailableMsg)
+                                    }
+                                }
+                            },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.power_stats_grant_usage))
+                        }
+                    }
+                }
+            }
+
+            // Item 3: Single unified App Vexel card with 2 compact filter/sort icon buttons
+            item(key = "power_app_vexel_card") {
+                VexelCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
@@ -373,19 +490,19 @@ fun PowerStatsScreen(
                         Row(
                             modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
-                                text = stringResource(R.string.power_stats_apps_title),
+                                text = "App Vexel",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
                             IconButton(
                                 onClick = { showAttributionHelp = true },
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(34.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.HelpOutline,
+                                    imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
                                     contentDescription = stringResource(R.string.power_stats_attribution_title),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
@@ -393,170 +510,109 @@ fun PowerStatsScreen(
                             }
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            // Filter dropdown
-                            Box {
-                                val filterText = when (filter) {
-                                    PowerFilter.ALL -> stringResource(R.string.filter_all)
-                                    PowerFilter.DISCHARGING -> stringResource(R.string.power_stats_filter_discharging)
-                                    PowerFilter.CHARGING -> stringResource(R.string.power_stats_filter_charging)
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = palette.cardSurface,
-                                    border = BorderStroke(BorderStrokeWidth, palette.borderSubtle),
-                                    modifier = Modifier
-                                        .heightIn(min = 38.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable { filterMenuOpen = true }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Text(filterText, style = MaterialTheme.typography.labelMedium)
-                                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    }
-                                }
-                                DropdownMenu(
-                                    expanded = filterMenuOpen,
-                                    onDismissRequest = { filterMenuOpen = false },
-                                    containerColor = palette.cardSurface
-                                ) {
-                                    listOf(
-                                        PowerFilter.ALL to stringResource(R.string.filter_all),
-                                        PowerFilter.DISCHARGING to stringResource(R.string.power_stats_filter_discharging),
-                                        PowerFilter.CHARGING to stringResource(R.string.power_stats_filter_charging)
-                                    ).forEach { (option, label) ->
-                                        DropdownMenuItem(
-                                            text = { Text(label) },
-                                            trailingIcon = {
-                                                if (filter == option) {
-                                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = palette.accentBattery, modifier = Modifier.size(18.dp))
-                                                }
-                                            },
-                                            onClick = {
-                                                filter = option
-                                                filterMenuOpen = false
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Sort dropdown
-                            Box {
-                                val sortText = when (sort) {
-                                    PowerSort.POWER -> stringResource(R.string.power_stats_sort_power)
-                                    PowerSort.TEMPERATURE -> stringResource(R.string.power_stats_sort_temp)
-                                    PowerSort.DURATION -> stringResource(R.string.power_stats_sort_duration)
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = palette.cardSurface,
-                                    border = BorderStroke(BorderStrokeWidth, palette.borderSubtle),
-                                    modifier = Modifier
-                                        .heightIn(min = 38.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable { sortMenuOpen = true }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Text(sortText, style = MaterialTheme.typography.labelMedium)
-                                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    }
-                                }
-                                DropdownMenu(
-                                    expanded = sortMenuOpen,
-                                    onDismissRequest = { sortMenuOpen = false },
-                                    containerColor = palette.cardSurface
-                                ) {
-                                    listOf(
-                                        PowerSort.POWER to stringResource(R.string.power_stats_sort_power),
-                                        PowerSort.TEMPERATURE to stringResource(R.string.power_stats_sort_temp),
-                                        PowerSort.DURATION to stringResource(R.string.power_stats_sort_duration)
-                                    ).forEach { (option, label) ->
-                                        DropdownMenuItem(
-                                            text = { Text(label) },
-                                            trailingIcon = {
-                                                if (sort == option) {
-                                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = palette.accentBattery, modifier = Modifier.size(18.dp))
-                                                }
-                                            },
-                                            onClick = {
-                                                sort = option
-                                                sortMenuOpen = false
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (!summary.hasUsagePermission) {
-                        VexelCard(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = stringResource(R.string.power_stats_usage_perm_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            Button(
-                                onClick = {
-                                    try {
-                                        val withPkg = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
-                                            data = Uri.fromParts("package", context.packageName, null)
-                                        }
-                                        context.startActivity(withPkg)
-                                    } catch (_: ActivityNotFoundException) {
-                                        try {
-                                            context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-                                        } catch (_: ActivityNotFoundException) {
-                                            showToast(settingsUnavailableMsg)
-                                        }
-                                    }
-                                },
-                                shape = CircleShape,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary
-                                ),
-                                modifier = Modifier.fillMaxWidth()
+                        // Compact filter icon button
+                        Box {
+                            IconButton(
+                                onClick = { filterMenuOpen = true },
+                                modifier = Modifier.size(40.dp)
                             ) {
-                                Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(stringResource(R.string.power_stats_grant_usage))
+                                Icon(
+                                    imageVector = Icons.Rounded.FilterList,
+                                    contentDescription = "Filter",
+                                    tint = if (filter != PowerFilter.ALL) palette.primaryText else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = filterMenuOpen,
+                                onDismissRequest = { filterMenuOpen = false },
+                                containerColor = palette.cardSurface
+                            ) {
+                                listOf(
+                                    PowerFilter.ALL to stringResource(R.string.filter_all),
+                                    PowerFilter.DISCHARGING to stringResource(R.string.power_stats_filter_discharging),
+                                    PowerFilter.CHARGING to stringResource(R.string.power_stats_filter_charging)
+                                ).forEach { (option, label) ->
+                                    DropdownMenuItem(
+                                        text = { Text(label) },
+                                        trailingIcon = {
+                                            if (filter == option) {
+                                                Icon(Icons.Rounded.Check, contentDescription = null, tint = palette.primaryText, modifier = Modifier.size(18.dp))
+                                            }
+                                        },
+                                        onClick = {
+                                            filter = option
+                                            filterMenuOpen = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        // Compact sort icon button
+                        Box {
+                            IconButton(
+                                onClick = { sortMenuOpen = true },
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Sort,
+                                    contentDescription = "Sort",
+                                    tint = palette.primaryText,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = sortMenuOpen,
+                                onDismissRequest = { sortMenuOpen = false },
+                                containerColor = palette.cardSurface
+                            ) {
+                                listOf(
+                                    PowerSort.POWER to stringResource(R.string.power_stats_sort_power),
+                                    PowerSort.TEMPERATURE to stringResource(R.string.power_stats_sort_temp),
+                                    PowerSort.DURATION to stringResource(R.string.power_stats_sort_duration)
+                                ).forEach { (option, label) ->
+                                    DropdownMenuItem(
+                                        text = { Text(label) },
+                                        trailingIcon = {
+                                            if (sort == option) {
+                                                Icon(Icons.Rounded.Check, contentDescription = null, tint = palette.primaryText, modifier = Modifier.size(18.dp))
+                                            }
+                                        },
+                                        onClick = {
+                                            sort = option
+                                            sortMenuOpen = false
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
-                }
-            }
 
-            if (summary.hasUsagePermission && displayedApps.isEmpty()) {
-                item(key = "power_apps_empty") {
-                    VexelCard(modifier = Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.height(6.dp))
+
+                    if (summary.hasUsagePermission && displayedApps.isEmpty()) {
                         Text(
                             text = stringResource(R.string.power_stats_apps_empty),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 8.dp)
                         )
+                    } else if (displayedApps.isNotEmpty()) {
+                        displayedApps.forEachIndexed { idx, scene ->
+                            if (idx > 0) {
+                                HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.6f))
+                            }
+                            val icon = remember(scene.packageName) {
+                                loadAppIconCached(context.packageManager, iconCache, scene.packageName)
+                            }
+                            AppPowerSceneRow(
+                                scene = scene,
+                                icon = icon,
+                                onClick = { selectedApp = scene }
+                            )
+                        }
                     }
-                }
-            } else {
-                items(displayedApps, key = { it.packageName }) { scene ->
-                    val icon = remember(scene.packageName) {
-                        loadAppIconCached(context.packageManager, iconCache, scene.packageName)
-                    }
-                    AppPowerSceneRow(
-                        scene = scene,
-                        icon = icon,
-                        onClick = { selectedApp = scene }
-                    )
                 }
             }
         }
@@ -585,7 +641,7 @@ fun PowerStatsScreen(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        VexelLogManager.warn("PowerStats", "Reset sesi daya gagal", e)
+                        VexelLogManager.warn("PowerStats", "Failed to reset power session", e)
                     }
                 }
             }
@@ -657,8 +713,7 @@ fun PowerStatsScreen(
 @Composable
 private fun BatteryHistoryChart(
     samples: List<PowerSample>,
-    dischargeColor: Color,
-    chargeColor: Color,
+    lineColor: Color,
     gapColor: Color,
     gridColor: Color,
     modifier: Modifier = Modifier
@@ -666,6 +721,15 @@ private fun BatteryHistoryChart(
     val labelStyle = MaterialTheme.typography.labelSmall.tabular()
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     val palette = LocalVexelPalette.current
+    val fillPath = remember { Path() }
+    val fillBrush = remember(lineColor) {
+        Brush.verticalGradient(
+            colors = listOf(
+                lineColor.copy(alpha = 0.24f),
+                lineColor.copy(alpha = 0.02f)
+            )
+        )
+    }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
@@ -743,25 +807,18 @@ private fun BatteryHistoryChart(
                                 cap = StrokeCap.Round
                             )
                         } else {
-                            val segColor = if (curr.isCharging) chargeColor else dischargeColor
-                            val fillPath = Path().apply {
-                                moveTo(p1.x, h)
-                                lineTo(p1.x, p1.y)
-                                lineTo(p2.x, p2.y)
-                                lineTo(p2.x, h)
-                                close()
-                            }
+                            fillPath.reset()
+                            fillPath.moveTo(p1.x, h)
+                            fillPath.lineTo(p1.x, p1.y)
+                            fillPath.lineTo(p2.x, p2.y)
+                            fillPath.lineTo(p2.x, h)
+                            fillPath.close()
                             drawPath(
                                 path = fillPath,
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(
-                                        segColor.copy(alpha = 0.24f),
-                                        segColor.copy(alpha = 0.02f)
-                                    )
-                                )
+                                brush = fillBrush
                             )
                             drawLine(
-                                color = segColor,
+                                color = lineColor,
                                 start = p1,
                                 end = p2,
                                 strokeWidth = strokePx,
@@ -788,7 +845,7 @@ private fun BatteryHistoryChart(
             if (samples.size < 2) {
                 Triple("--", "--", "--")
             } else {
-                val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+                val fmt = SimpleDateFormat("HH:mm", Locale.US)
                 val first = samples.first().timestampMs
                 val last = samples.last().timestampMs
                 val durText = TelemetryRepository.formatDurationHm((last - first).coerceAtLeast(0L))
@@ -810,19 +867,27 @@ private fun BatteryHistoryChart(
 
 @Composable
 private fun MetricMiniColumn(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     value: String,
     modifier: Modifier = Modifier,
     accent: Color = MaterialTheme.colorScheme.onSurface
 ) {
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1
-        )
-        Spacer(Modifier.height(2.dp))
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium.tabular(),
@@ -835,17 +900,13 @@ private fun MetricMiniColumn(
 }
 
 @Composable
-private fun SummaryStatTile(
+private fun SummaryStatColumn(
     label: String,
     value: String,
     modifier: Modifier = Modifier
 ) {
-    val palette = LocalVexelPalette.current
     Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(palette.tileSurface)
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+        modifier = modifier.padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
@@ -857,7 +918,7 @@ private fun SummaryStatTile(
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.titleSmall.tabular(),
+            style = MaterialTheme.typography.titleMedium.tabular(),
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
@@ -874,83 +935,68 @@ private fun AppPowerSceneRow(
 ) {
     val palette = LocalVexelPalette.current
     val powerText = if (scene.sampleCount > 0 && scene.avgPowerWatts >= 0.05) {
-        String.format(Locale.US, "%.2f W", scene.avgPowerWatts)
+        String.format(Locale.US, "%.2fW", scene.avgPowerWatts)
     } else {
-        "-- W"
+        "--W"
     }
     val avgTempText = if (scene.avgTempC > 0.0) {
-        String.format(Locale.US, "%.1f°C", scene.avgTempC)
+        String.format(Locale.US, "%.0f°C", scene.avgTempC)
     } else {
         "--°C"
     }
     val maxTempText = if (scene.maxTempC > 0.0) {
-        String.format(Locale.US, "Max %.1f°C", scene.maxTempC)
+        String.format(Locale.US, "%.0f°C", scene.maxTempC)
     } else {
-        "Max --"
+        "--°C"
     }
 
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = palette.cardSurface,
-        border = BorderStroke(BorderStrokeWidth, palette.borderSubtle)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (icon != null) {
-                Image(
-                    bitmap = icon,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(palette.badgeBg)
-                )
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = scene.appLabel,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = scene.packageName,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "$powerText · $avgTempText",
-                    style = MaterialTheme.typography.labelMedium.tabular(),
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (scene.predominantlyCharging) palette.accentBattery else palette.primaryText,
-                    maxLines = 1
-                )
-                Text(
-                    text = "$maxTempText · ${TelemetryRepository.formatDurationHm(scene.foregroundDurationMs)}",
-                    style = MaterialTheme.typography.labelSmall.tabular(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
-            }
+        if (icon != null) {
+            Image(
+                bitmap = icon,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(palette.badgeBg)
+            )
         }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = scene.appLabel,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "AVG: $powerText, $avgTempText  MAX: $maxTempText",
+                style = MaterialTheme.typography.labelSmall.tabular(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Text(
+            text = TelemetryRepository.formatDurationHm(scene.foregroundDurationMs),
+            style = MaterialTheme.typography.labelMedium.tabular(),
+            fontWeight = FontWeight.Medium,
+            color = palette.primaryText,
+            maxLines = 1
+        )
     }
 }
 
@@ -1044,7 +1090,7 @@ private fun AppPowerDetailSheet(
                     ),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.power_stats_app_info), maxLines = 1, softWrap = false)
                 }
@@ -1060,8 +1106,16 @@ private fun loadAppIconCached(
     pkg: String
 ): ImageBitmap? {
     cache.get(pkg)?.let { return it }
+    val drawable: Drawable = try {
+        pm.getApplicationIcon(pkg)
+    } catch (_: Exception) {
+        try {
+            pm.defaultActivityIcon
+        } catch (_: Exception) {
+            return null
+        }
+    }
     return try {
-        val drawable: Drawable = pm.getApplicationIcon(pkg)
         val bmp = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
         val canvas = AndroidCanvas(bmp)
         drawable.setBounds(0, 0, 96, 96)

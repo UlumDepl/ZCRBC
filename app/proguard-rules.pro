@@ -1,4 +1,4 @@
--keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,SourceFile,LineNumberTable
 
 -dontwarn org.conscrypt.**
 -dontwarn kotlinx.serialization.**
@@ -42,11 +42,18 @@
     native *;
 }
 
-# Keep Shizuku UserService daemon and AIDL interface/stub for release shrinking.
+# Keep Shizuku UserService daemon, API classes, and AIDL interface/stub against R8 9.1+ repackaging.
 -keep class com.pikoforge.vexel.daemon.VexelDaemonService { *; }
+-keep interface com.pikoforge.vexel.daemon.IVexelDaemonService { *; }
 -keep class com.pikoforge.vexel.daemon.IVexelDaemonService { *; }
+-keep class com.pikoforge.vexel.daemon.IVexelDaemonService$Stub { *; }
 -keepclassmembers class com.pikoforge.vexel.daemon.IVexelDaemonService$Stub { *; }
+-keep class rikka.shizuku.** { *; }
+-keep interface rikka.shizuku.** { *; }
 -keepnames class * implements android.os.IInterface
+-keepclassmembers class * implements android.os.IInterface {
+    public static ** asInterface(android.os.IBinder);
+}
 
 # Keep libsu RootService and optional AccessibilityService.
 -keep class com.pikoforge.vexel.service.VexelRootService { *; }

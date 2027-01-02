@@ -40,20 +40,20 @@ fun RootRiskDialog(
 
     VexelBlurredDialog(
         onDismissRequest = { if (!probing) onDismiss() },
-        title = "Persetujuan Risiko Root",
-        confirmText = if (probing) "Memeriksa..." else "Lanjutkan",
+        title = "Root Risk Agreement",
+        confirmText = if (probing) "Checking..." else "Continue",
         onConfirm = onConfirm,
         confirmEnabled = accepted && !probing,
-        dismissText = "Batal",
+        dismissText = "Cancel",
         onDismissButton = { if (!probing) onDismiss() }
     ) {
         Text(
-            text = "Root memberi akses penuh ke sistem. Kesalahan dapat merusak perangkat, menghapus data, atau membuat perangkat tidak bisa boot. Gunakan hanya jika Anda memahami risikonya.",
+            text = "Root grants full system access. Misuse can damage the device, erase data, or prevent booting. Proceed only if you understand the risks.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface
         )
         Text(
-            text = "Mode Root memakai su langsung dan tidak akan memakai Shizuku.",
+            text = "Root mode uses su directly and will not use Shizuku.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -79,7 +79,7 @@ fun RootRiskDialog(
                     )
                 )
                 Text(
-                    text = "Saya menerima risikonya",
+                    text = "I accept the risk",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -96,7 +96,7 @@ fun RootRiskDialog(
                     color = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    text = "Memeriksa akses uid=0 dan izin tulis...",
+                    text = "Checking uid=0 access and write permissions...",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

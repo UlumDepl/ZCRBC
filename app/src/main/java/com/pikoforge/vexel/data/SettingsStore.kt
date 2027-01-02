@@ -59,6 +59,15 @@ class SettingsStore(context: Context) {
     private val _cpuCardModeFlow = MutableStateFlow(loadInitialCpuCardMode())
     val cpuCardModeFlow: StateFlow<CpuCardDisplayMode> = _cpuCardModeFlow.asStateFlow()
 
+    private val _powerLoggerBannerDismissedFlow = MutableStateFlow(isPowerLoggerBannerDismissed())
+    val powerLoggerBannerDismissedFlow: StateFlow<Boolean> = _powerLoggerBannerDismissedFlow.asStateFlow()
+
+    private val _powerLoggerEnabledFlow = MutableStateFlow(isPowerLoggerEnabled())
+    val powerLoggerEnabledFlow: StateFlow<Boolean> = _powerLoggerEnabledFlow.asStateFlow()
+
+    private val _usageAccessPromptDismissedFlow = MutableStateFlow(isUsageAccessPromptDismissed())
+    val usageAccessPromptDismissedFlow: StateFlow<Boolean> = _usageAccessPromptDismissedFlow.asStateFlow()
+
     // --- Language ---
     fun getLanguageMode(): LanguageMode {
         return when (prefs.getString(KEY_LANGUAGE_MODE, "system")) {
@@ -265,6 +274,32 @@ class SettingsStore(context: Context) {
         _monitoringEnabledFlow.value = enabled
     }
 
+    // --- One-time Power Logger banner & persistent logger toggle ---
+    fun isPowerLoggerBannerDismissed(): Boolean =
+        prefs.getBoolean(KEY_POWER_LOGGER_BANNER_DISMISSED, false)
+
+    fun setPowerLoggerBannerDismissed(dismissed: Boolean) {
+        prefs.edit().putBoolean(KEY_POWER_LOGGER_BANNER_DISMISSED, dismissed).apply()
+        _powerLoggerBannerDismissedFlow.value = dismissed
+    }
+
+    fun isPowerLoggerEnabled(): Boolean =
+        prefs.getBoolean(KEY_POWER_LOGGER_ENABLED, false)
+
+    fun setPowerLoggerEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_POWER_LOGGER_ENABLED, enabled).apply()
+        _powerLoggerEnabledFlow.value = enabled
+    }
+
+    // --- One-time Usage Access prompt dismissal ---
+    fun isUsageAccessPromptDismissed(): Boolean =
+        prefs.getBoolean(KEY_USAGE_ACCESS_PROMPT_DISMISSED, false)
+
+    fun setUsageAccessPromptDismissed(dismissed: Boolean) {
+        prefs.edit().putBoolean(KEY_USAGE_ACCESS_PROMPT_DISMISSED, dismissed).apply()
+        _usageAccessPromptDismissedFlow.value = dismissed
+    }
+
     companion object {
         const val PREFS_NAME = "vexel_settings"
         private const val KEY_THEME_MODE = "theme_mode"
@@ -286,5 +321,8 @@ class SettingsStore(context: Context) {
         private const val KEY_CPU_CARD_MODE = "cpu_card_mode"
         private const val KEY_CPU_MODE_V2_MIGRATED = "cpu_mode_default_v2_migrated"
         private const val KEY_CPU_MODE_EXPLICIT = "cpu_card_mode_user_explicit"
+        private const val KEY_POWER_LOGGER_BANNER_DISMISSED = "power_logger_banner_dismissed"
+        private const val KEY_POWER_LOGGER_ENABLED = "power_logger_enabled"
+        private const val KEY_USAGE_ACCESS_PROMPT_DISMISSED = "usage_access_prompt_dismissed"
     }
 }

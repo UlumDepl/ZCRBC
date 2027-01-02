@@ -166,9 +166,8 @@ class NetworkMonitor(private val context: Context) {
         }
     }
 
-    /** Sample throughput delta in bytes/sec (dipanggil di Dispatchers.IO). */
+    /** Sample throughput delta in bytes/sec (called on Dispatchers.IO). */
     fun sampleThroughput() {
-        refreshMeta()
         val (rx, tx) = readTotalRxTxBytes()
         val nowMs = SystemClock.elapsedRealtime()
         val (rxRate, txRate) = lock.withLock {
@@ -225,7 +224,7 @@ class NetworkMonitor(private val context: Context) {
                     val colon = line.indexOf(':')
                     if (colon <= 0) return@forEach
                     val iface = line.substring(0, colon).trim()
-                    if (iface == "lo") return@forEach
+                    if (iface == "lo" || iface.startsWith("dummy")) return@forEach
                     val cols = line.substring(colon + 1).trim().split(Regex("\\s+"))
                     if (cols.size >= 9) {
                         sumRx += cols[0].toLongOrNull() ?: 0L
